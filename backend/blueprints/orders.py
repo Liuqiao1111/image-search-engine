@@ -119,6 +119,7 @@ def list_orders():
         page = request.args.get('page', 1, type=int)
         per_page = request.args.get('per_page', 10, type=int)
         customer_id = request.args.get('customer_id', type=int)
+        order_id = request.args.get('id')
         status = request.args.get('status')
         start_date = request.args.get('start_date')
         end_date = request.args.get('end_date')
@@ -131,8 +132,13 @@ def list_orders():
         # 应用过滤条件
         if customer_id:
             query = query.filter(Order.customer_id == customer_id)
+        if order_id:
+            query = query.filter(Order.id == order_id)
         if status:
             query = query.filter(Order.status == status)
+        # else:
+        #     # 默认不展示已发货的订单，除非显式筛选 status=shipped
+        #     query = query.filter(Order.status != 'shipped')
         
         # 应用日期范围筛选
         if start_date:

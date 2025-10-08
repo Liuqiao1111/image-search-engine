@@ -1,8 +1,10 @@
-import React, { useState, useRef, useEffect } from 'react';
-import { Table, Button, Modal, Form, Input, InputNumber, message, Popconfirm, Upload, Image, Select, Progress, AutoComplete } from 'antd';
-import { PlusOutlined, EditOutlined, DeleteOutlined, UploadOutlined, SearchOutlined, LoadingOutlined, ReloadOutlined, CloseCircleFilled } from '@ant-design/icons';
+import React, { useState, useEffect } from 'react';
+import { Table, Button, Modal, Form, Input, InputNumber, message, Popconfirm, Upload, Select, Progress, AutoComplete } from 'antd';
+import { PlusOutlined, EditOutlined, DeleteOutlined, UploadOutlined, SearchOutlined, ReloadOutlined, CloseCircleFilled } from '@ant-design/icons';
 import { uploadProductCSV, ProductInfo, getProducts, addProduct, updateProduct, deleteProduct, deleteProductImage, API_BASE_URL, buildVectorIndexSSE, batchDeleteProductsAPI } from '../services/api';
-import type { UploadFile, UploadProps } from 'antd/es/upload/interface';
+import type { UploadFile } from 'antd/es/upload/interface';
+import WatermarkImage from './WatermarkImage';
+import { useAuth } from '../contexts/AuthContext';
 
 // Add interface for image with tag
 interface ImageWithTag {
@@ -12,7 +14,11 @@ interface ImageWithTag {
 
 export const ProductUpload: React.FC = () => {
   const [products, setProducts] = useState<ProductInfo[]>([]);
+  const [filteredProducts, setFilteredProducts] = useState<ProductInfo[]>([]);
   const [loading, setLoading] = useState(false);
+  const { isAdmin } = useAuth();
+  const [searchInput, setSearchInput] = useState('');
+  const [searchType, setSearchType] = useState<'id' | 'name' | null>(null);
   
   // 生成6位数字水印：售价和商品ID交替组合，不足位数用x补齐
   const generateWatermark = (salePrice: number, productId: string | number) => {
@@ -43,8 +49,6 @@ export const ProductUpload: React.FC = () => {
   const [imagesFolder, setImagesFolder] = useState<string>('');
   const [uploadModalVisible, setUploadModalVisible] = useState(false);
   const [indexingLoading, setIndexingLoading] = useState(false);
-  const [searchName, setSearchName] = useState('');
-  const [searchId, setSearchId] = useState('');
   const [filteredInfo, setFilteredInfo] = useState<Record<string, string[] | null>>({});
   const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
   const [batchDeleteLoading, setBatchDeleteLoading] = useState(false);
@@ -93,11 +97,73 @@ export const ProductUpload: React.FC = () => {
     fetchProducts();
   }, []);
 
+  // 当产品列表更新时，重新应用搜索过滤
+  useEffect(() => {
+    if (searchInput && searchType) {
+      const filtered = products.filter(product => {
+        if (searchType === 'id') {
+          return product.id?.toString().includes(searchInput);
+        } else {
+          return product.name?.toString().toLowerCase().includes(searchInput.toLowerCase());
+        }
+      });
+      setFilteredProducts(filtered);
+    } else {
+      setFilteredProducts(products);
+    }
+  }, [products, searchInput, searchType]);
+
+  // 处理搜索逻辑
+  const handleSearch = (value: string, type: 'id' | 'name') => {
+    // 如果切换了搜索类型，清除之前的搜索
+    if (searchType && searchType !== type) {
+      setSearchInput('');
+    }
+    
+    setSearchType(type);
+    setSearchInput(value);
+    
+    if (!value.trim()) {
+      setFilteredProducts(products);
+      setSearchType(null);
+      return;
+    }
+    
+    // 根据搜索类型过滤产品
+    const filtered = products.filter(product => {
+      if (type === 'id') {
+        return product.id?.toString().includes(value);
+      } else {
+        return product.name?.toString().toLowerCase().includes(value.toLowerCase());
+      }
+    });
+    
+    setFilteredProducts(filtered);
+  };
+
+  // 清除搜索
+  const clearSearch = (type?: 'id' | 'name') => {
+    if (type) {
+      // 只清除特定类型的搜索
+      if (searchType === type) {
+        setSearchInput('');
+        setSearchType(null);
+        setFilteredProducts(products);
+      }
+    } else {
+      // 清除所有搜索
+      setSearchInput('');
+      setSearchType(null);
+      setFilteredProducts(products);
+    }
+  };
+
   const fetchProducts = async () => {
     setLoading(true);
     try {
       const data = await getProducts();
       setProducts(data);
+      setFilteredProducts(data);
       
       // 提取所有唯一的工厂名称
       const uniqueFactoryNames = Array.from(
@@ -125,7 +191,7 @@ export const ProductUpload: React.FC = () => {
         
         // Process images with tags
         const imagesWithTags: ImageWithTag[] = [];
-        values.good_img?.forEach((file: UploadFile, index: number) => {
+        values.good_img?.forEach((file: UploadFile) => {
           if (file.response || file.url) {
             const imagePath = file.response || file.url?.replace(API_BASE_URL, '');
             const tag = imageTags[file.uid];
@@ -512,12 +578,13 @@ export const ProductUpload: React.FC = () => {
                 display: 'inline-block'
               }}
             >
-              <Image
+              <WatermarkImage
                 src={thumbnailUrl}
                 alt="商品图片"
+                watermarkText={watermarkText}
+                showWatermark={showWatermarkForThis}
                 width={80}
                 height={80}
-                style={{ objectFit: 'cover' }}
                 preview={{
                   mask: (
                     <div 
@@ -545,66 +612,19 @@ export const ProductUpload: React.FC = () => {
                     </div>
                   ),
                   toolbarRender: (
-                    _,
+                    _: any,
                     {
                       transform: { scale },
-                    },
+                    }: any,
                   ) => (
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                       <span style={{ color: 'white', fontSize: '12px' }}>
                         缩放: {(scale * 100).toFixed(0)}%
                       </span>
                     </div>
-                  ),
-                  imageRender: () => (
-                    <div style={{ position: 'relative', display: 'inline-block' }}>
-                      <img 
-                        src={thumbnailUrl} 
-                        alt="商品图片" 
-                        style={{ maxWidth: '100%', maxHeight: '80vh', objectFit: 'contain' }}
-                      />
-                      {showWatermarkForThis && (
-                        <div style={{
-                          position: 'absolute',
-                          top: '20px',
-                          right: '20px',
-                          backgroundColor: 'transparent',
-                          color: 'black',
-                          padding: '8px 12px',
-                          fontSize: '24px',
-                          borderRadius: '6px',
-                          fontFamily: 'Consolas, Monaco, monospace',
-                          fontWeight: 'bold',
-                          textShadow: '2px 2px 2px white, -2px -2px 2px white, 2px -2px 2px white, -2px 2px 2px white',
-                          letterSpacing: '2px',
-                          zIndex: 1000
-                        }}>
-                          {watermarkText}
-                        </div>
-                      )}
-                    </div>
                   )
                 }}
               />
-              {showWatermarkForThis && (
-                <div style={{
-                  position: 'absolute',
-                  top: '4px',
-                  right: '4px',
-                  backgroundColor: 'transparent',
-                  color: 'black',
-                  padding: '3px 6px',
-                  fontSize: '12px',
-                  borderRadius: '3px',
-                  fontFamily: 'Consolas, Monaco, monospace',
-                  fontWeight: 'bold',
-                  pointerEvents: 'none',
-                  textShadow: '1px 1px 1px white, -1px -1px 1px white, 1px -1px 1px white, -1px 1px 1px white',
-                  letterSpacing: '0.5px'
-                }}>
-                  {watermarkText}
-                </div>
-              )}
               <div 
                 style={{
                   position: 'absolute',
@@ -814,14 +834,16 @@ export const ProductUpload: React.FC = () => {
           >
             批量导入
           </Button>
-          <Button
-            type="primary"
-            icon={<SearchOutlined />}
-            onClick={handleBuildVectorIndex}
-            loading={indexingLoading}
-          >
-            构建向量索引
-          </Button>
+          {isAdmin() && (
+            <Button
+              type="primary"
+              icon={<SearchOutlined />}
+              onClick={handleBuildVectorIndex}
+              loading={indexingLoading}
+            >
+              构建向量索引
+            </Button>
+          )}
           <Button
             type="default"
             icon={<ReloadOutlined />}
@@ -849,18 +871,48 @@ export const ProductUpload: React.FC = () => {
           </span>
         </div>
       </div>
+      
+      {/* 搜索区域 */}
+      <div className="flex gap-4 mb-4">
+        <Input.Search
+          placeholder="搜索商品ID"
+          allowClear
+          style={{ width: 250 }}
+          value={searchType === 'id' ? searchInput : ''}
+          onChange={(e) => handleSearch(e.target.value, 'id')}
+          onSearch={(value) => handleSearch(value, 'id')}
+          enterButton={<SearchOutlined />}
+        />
+        <Input.Search
+          placeholder="搜索商品名称"
+          allowClear
+          style={{ width: 250 }}
+          value={searchType === 'name' ? searchInput : ''}
+          onChange={(e) => handleSearch(e.target.value, 'name')}
+          onSearch={(value) => handleSearch(value, 'name')}
+          enterButton={<SearchOutlined />}
+        />
+        {searchInput && searchType && (
+          <div className="flex items-center gap-2">
+            <span className="text-gray-500">
+              {searchType === 'id' ? '商品ID' : '商品名称'}搜索: "{searchInput}"
+            </span>
+            <Button onClick={() => clearSearch()}>清除搜索</Button>
+          </div>
+        )}
+      </div>
 
       <Table
         columns={columns}
         rowKey="id"
-        dataSource={products}
+        dataSource={filteredProducts}
         rowSelection={rowSelection} // 启用行选择
         loading={loading}
-        onChange={(pagination, filters) => {
+        onChange={(_, filters) => {
           setFilteredInfo(filters as Record<string, string[] | null>);
         }}
         pagination={{
-          total: products.length,
+          total: filteredProducts.length,
           pageSize: 10,
           showQuickJumper: true,
           showTotal: (total) => `共 ${total} 条`,
@@ -993,7 +1045,7 @@ export const ProductUpload: React.FC = () => {
                 return false; // 阻止默认删除行为
               }}
               defaultFileList={form.getFieldValue('good_img')}
-              itemRender={(originNode, file, fileList, actions) => {
+              itemRender={(originNode, file) => {
                 return (
                   <div style={{ 
                     display: 'flex', 

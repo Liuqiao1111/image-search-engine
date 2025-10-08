@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { Modal, Image, Select, message, Table, Button, Popconfirm, Space, Input, Upload, DatePicker, Form } from 'antd';
+import { Modal, Select, message, Table, Button, Popconfirm, Space, Input, Upload, DatePicker, Form } from 'antd';
 import { SearchOutlined, UploadOutlined, SortAscendingOutlined, SortDescendingOutlined } from '@ant-design/icons';
-import type { TablePaginationConfig, SorterResult, FilterValue, Key } from 'antd/es/table/interface';
+import type { TablePaginationConfig, SorterResult, Key } from 'antd/es/table/interface';
 import ExcelJS from 'exceljs';
 import type { Dayjs } from 'dayjs';
 import { updateOrderNotes } from '../services/api';
+import { deleteOrder, updateOrderStatus, importOrders } from '../services/orderApi';
 
 interface Order {
   id: string;
@@ -17,6 +18,7 @@ interface Order {
     price: number;
     color?: string;
     size?: string;
+    good_img?: string;
   }[];
   total_amount: number;
   status: 'unpaid' | 'paid' | 'unpurchased' | 'purchased' | 'unshipped' | 'shipped' | 'returned' | 'exchanged';
@@ -37,31 +39,7 @@ interface OrderManagementProps {
   onEditOrder?: (order: Order) => void;
 }
 
-// 辅助函数：根据状态获取颜色类名
-const getStatusClassName = (status: Order['status']) => {
-  switch (status) {
-    case 'unpaid':
-      return 'bg-red-100 text-red-800';
-    case 'paid':
-      return 'bg-green-100 text-green-800';
-    case 'unpurchased':
-      return 'bg-yellow-100 text-yellow-800';
-    case 'purchased':
-      return 'bg-blue-100 text-blue-800';
-    case 'unshipped':
-      return 'bg-purple-100 text-purple-800';
-    case 'shipped':
-      return 'bg-indigo-100 text-indigo-800';
-    case 'returned':
-      return 'bg-orange-100 text-orange-800'; // 新增退货颜色
-    case 'exchanged':
-      return 'bg-teal-100 text-teal-800';    // 新增换货颜色
-    default:
-      return 'bg-gray-100 text-gray-800';
-  }
-};
-
-export const OrderManagement: React.FC<OrderManagementProps> = ({ onEditOrder }) => {
+export const OrderManagement: React.FC<OrderManagementProps> = () => {
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(false);
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
@@ -82,6 +60,12 @@ export const OrderManagement: React.FC<OrderManagementProps> = ({ onEditOrder })
   const [isEditNotesVisible, setIsEditNotesVisible] = useState(false);
   const [editCustomerNotes, setEditCustomerNotes] = useState('');
   const [editInternalNotes, setEditInternalNotes] = useState('');
+  const [orderIdSearch, setOrderIdSearch] = useState('');
+  const [productSearch, setProductSearch] = useState('');
+  const [batchStatusValue, setBatchStatusValue] = useState<string>('');
+  const [topSearchInput, setTopSearchInput] = useState('');
+  const [topSearchType, setTopSearchType] = useState<'orderId' | 'product' | null>(null);
+  const [displayOrders, setDisplayOrders] = useState<Order[]>([]);
 
   // 获取订单列表
   const fetchOrders = async (
@@ -120,12 +104,18 @@ export const OrderManagement: React.FC<OrderManagementProps> = ({ onEditOrder })
       }
 
 
+      const token = localStorage.getItem('access_token');
+      const headers: Record<string, string> = {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+      };
+      if (token) {
+        headers['Authorization'] = `Bearer ${token}`;
+      }
+      
       const response = await fetch(`${API_BASE_URL}/api/orders?${params.toString()}`, {
         method: 'GET',
-        headers: {
-          'Accept': 'application/json',
-          'Content-Type': 'application/json',
-        },
+        headers,
       });
       
       if (!response.ok) {
@@ -133,6 +123,7 @@ export const OrderManagement: React.FC<OrderManagementProps> = ({ onEditOrder })
       }
       const data = await response.json();
       setOrders(data.orders || []);
+      setDisplayOrders(data.orders || []);
       setPagination(prev => ({
         ...prev,
         current: data.current_page,
@@ -150,7 +141,7 @@ export const OrderManagement: React.FC<OrderManagementProps> = ({ onEditOrder })
   // 处理表格变化（排序、分页）
   const handleTableChange = (
     pagination: TablePaginationConfig,
-    filters: Record<string, (string | number | boolean)[] | null>,
+    filters: Record<string, any>,
     sorter: SorterResult<Order> | SorterResult<Order>[]
   ) => {
     // 处理状态筛选
@@ -176,34 +167,10 @@ export const OrderManagement: React.FC<OrderManagementProps> = ({ onEditOrder })
     fetchOrders(newPagination.current, newPagination.pageSize);
   };
 
-  // 处理订单创建
-  const handleOrderCreate = async (orderData: any) => {
-    try {
-      // 刷新订单列表
-      await fetchOrders();
-      message.success('订单创建成功');
-    } catch (error) {
-      console.error('创建订单失败:', error);
-      message.error('创建订单失败');
-    }
-  };
-
   // 删除订单
   const handleDeleteOrder = async (orderId: number) => {
     try {
-      const response = await fetch(`${API_BASE_URL}/api/orders/${orderId}`, {
-        method: 'DELETE',
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json'
-        },
-      });
-
-      if (!response.ok) {
-        const error = await response.json();
-        throw new Error(error.message || '删除订单失败');
-      }
-
+      await deleteOrder(orderId);
       message.success('订单删除成功');
       // 重新加载订单列表
       fetchOrders(pagination.current, pagination.pageSize);
@@ -219,24 +186,41 @@ export const OrderManagement: React.FC<OrderManagementProps> = ({ onEditOrder })
 
   const handleStatusChange = async (orderId: number, newStatus: string) => {
     try {
-      const response = await fetch(`${API_BASE_URL}/api/orders/${orderId}/status`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ status: newStatus }),
-      });
-
-      if (!response.ok) {
-        throw new Error('更新状态失败');
-      }
-
+      await updateOrderStatus(orderId, newStatus);
       // 刷新订单列表
       fetchOrders();
       message.success('订单状态更新成功');
     } catch (error) {
-      console.error('更新订状态时出错:', error);
-      message.error('更新订单状态失败');
+      console.error('更新订单状态时出错:', error);
+      message.error(error instanceof Error ? error.message : '更新订单状态失败');
+    }
+  };
+
+  // 批量修改状态
+  const handleBatchStatusChange = async () => {
+    if (selectedRowKeys.length === 0) {
+      message.warning('请先选择要修改状态的订单');
+      return;
+    }
+    if (!batchStatusValue) {
+      message.warning('请选择要修改的状态');
+      return;
+    }
+
+    try {
+      // 批量更新选中订单的状态
+      await Promise.all(
+        selectedRowKeys.map(orderId => 
+          updateOrderStatus(parseInt(orderId.toString()), batchStatusValue)
+        )
+      );
+      message.success(`成功更新 ${selectedRowKeys.length} 个订单的状态`);
+      setBatchStatusValue('');
+      setSelectedRowKeys([]);
+      fetchOrders();
+    } catch (error) {
+      console.error('批量更新订单状态时出错:', error);
+      message.error(error instanceof Error ? error.message : '批量更新订单状态失败');
     }
   };
 
@@ -260,8 +244,72 @@ export const OrderManagement: React.FC<OrderManagementProps> = ({ onEditOrder })
     setSearchedColumn('');
     setSelectedRowKeys([]);
     setCustomerIdSearch('');
+    setOrderIdSearch('');
+    setProductSearch('');
+    setTopSearchInput('');
+    setTopSearchType(null);
     setPagination(prev => ({ ...prev, current: 1 }));
     fetchOrders(1, pagination.pageSize);
+  };
+
+  // 当订单列表更新时，重新应用顶部搜索过滤
+  useEffect(() => {
+    if (topSearchInput && topSearchType) {
+      const filtered = orders.filter(order => {
+        if (topSearchType === 'orderId') {
+          return order.id?.toString().includes(topSearchInput);
+        } else if (topSearchType === 'product') {
+          const searchValue = topSearchInput.toLowerCase();
+          return order.products.some(product => 
+            product.product_id?.toString().toLowerCase().includes(searchValue) ||
+            product.name?.toString().toLowerCase().includes(searchValue)
+          );
+        }
+        return true;
+      });
+      setDisplayOrders(filtered);
+    } else {
+      setDisplayOrders(orders);
+    }
+  }, [orders, topSearchInput, topSearchType]);
+
+  // 处理顶部搜索逻辑
+  const handleTopSearch = (value: string, type: 'orderId' | 'product') => {
+    // 如果切换了搜索类型，清除之前的搜索
+    if (topSearchType && topSearchType !== type) {
+      setTopSearchInput('');
+    }
+    
+    setTopSearchType(type);
+    setTopSearchInput(value);
+    
+    if (!value.trim()) {
+      setDisplayOrders(orders);
+      setTopSearchType(null);
+      return;
+    }
+    
+    // 根据搜索类型过滤订单
+    const filtered = orders.filter(order => {
+      if (type === 'orderId') {
+        return order.id?.toString().includes(value);
+      } else {
+        const searchValue = value.toLowerCase();
+        return order.products.some(product => 
+          product.product_id?.toString().toLowerCase().includes(searchValue) ||
+          product.name?.toString().toLowerCase().includes(searchValue)
+        );
+      }
+    });
+    
+    setDisplayOrders(filtered);
+  };
+
+  // 清除顶部搜索
+  const clearTopSearch = () => {
+    setTopSearchInput('');
+    setTopSearchType(null);
+    setDisplayOrders(orders);
   };
 
   const getColumnSearchProps = (dataIndex: string) => ({
@@ -300,16 +348,16 @@ export const OrderManagement: React.FC<OrderManagementProps> = ({ onEditOrder })
     filterIcon: (filtered: boolean) => (
       <SearchOutlined style={{ color: filtered ? '#1890ff' : undefined }} />
     ),
-    onFilter: (value: string | Key | boolean, record: Order) => {
+    onFilter: (value: string | Key | boolean, record: Order): boolean => {
       if (typeof value === 'string') {
         if (dataIndex === 'customer_info') {
           return (
             record.customer_name?.toString().toLowerCase().includes(value.toLowerCase()) ||
             record.customer_phone?.toString().toLowerCase().includes(value.toLowerCase()) ||
             record.shipping_address?.toString().toLowerCase().includes(value.toLowerCase())
-          );
+          ) || false;
         } else if (dataIndex === 'customer_id') {
-          return record.customer_id?.toString().toLowerCase().includes(value.toLowerCase());
+          return record.customer_id?.toString().toLowerCase().includes(value.toLowerCase()) || false;
         }
       }
       return false;
@@ -341,6 +389,63 @@ export const OrderManagement: React.FC<OrderManagementProps> = ({ onEditOrder })
       ),
       dataIndex: 'id',
       key: 'id',
+      filterDropdown: ({ setSelectedKeys, selectedKeys, confirm, clearFilters }: any) => (
+        <div style={{ padding: 8 }}>
+          <Input
+            placeholder="搜索订单编号"
+            value={selectedKeys[0] || orderIdSearch}
+            onChange={e => {
+              const value = e.target.value;
+              setSelectedKeys(value ? [value] : []);
+              if (value !== orderIdSearch) {
+                setOrderIdSearch(value);
+              }
+            }}
+            onPressEnter={() => {
+              const value = (selectedKeys[0] || '').toString();
+              setOrderIdSearch(value);
+              confirm();
+            }}
+            style={{ marginBottom: 8, display: 'block' }}
+          />
+          <Space>
+            <Button
+              type="primary"
+              onClick={() => {
+                const value = (selectedKeys[0] || '').toString();
+                setOrderIdSearch(value);
+                confirm();
+              }}
+              size="small"
+              style={{ width: 90 }}
+            >
+              搜索
+            </Button>
+            <Button
+              onClick={() => {
+                if (clearFilters) clearFilters();
+                setSelectedKeys([]);
+                setOrderIdSearch('');
+                confirm();
+              }}
+              size="small"
+              style={{ width: 90 }}
+            >
+              重置
+            </Button>
+          </Space>
+        </div>
+      ),
+      filterIcon: (filtered: boolean) => (
+        <SearchOutlined style={{ color: filtered || !!orderIdSearch ? '#1890ff' : undefined }} />
+      ),
+      onFilter: (value: string | Key | boolean, record: Order): boolean => {
+        if (typeof value === 'string') {
+          return record.id?.toString().toLowerCase().includes(value.toLowerCase()) || false;
+        }
+        return false;
+      },
+      filteredValue: orderIdSearch ? [orderIdSearch] : null,
       render: (text: string, record: Order) => (
         <div>
           <div className="text-sm font-medium text-gray-900">{text}</div>
@@ -426,7 +531,7 @@ export const OrderManagement: React.FC<OrderManagementProps> = ({ onEditOrder })
       dataIndex: 'customer_info',
       key: 'customer_info',
       ...getColumnSearchProps('customer_info'),
-      render: (text: string, record: Order) => (
+      render: (_: string, record: Order) => (
         <div>
           <div className="text-sm font-medium text-gray-900">{record.customer_name}</div>
           {record.customer_phone && (
@@ -456,6 +561,67 @@ export const OrderManagement: React.FC<OrderManagementProps> = ({ onEditOrder })
       title: '商品信息',
       dataIndex: 'products',
       key: 'products',
+      filterDropdown: ({ setSelectedKeys, selectedKeys, confirm, clearFilters }: any) => (
+        <div style={{ padding: 8 }}>
+          <Input
+            placeholder="搜索商品ID或名称"
+            value={selectedKeys[0] || productSearch}
+            onChange={e => {
+              const value = e.target.value;
+              setSelectedKeys(value ? [value] : []);
+              if (value !== productSearch) {
+                setProductSearch(value);
+              }
+            }}
+            onPressEnter={() => {
+              const value = (selectedKeys[0] || '').toString();
+              setProductSearch(value);
+              confirm();
+            }}
+            style={{ marginBottom: 8, display: 'block' }}
+          />
+          <Space>
+            <Button
+              type="primary"
+              onClick={() => {
+                const value = (selectedKeys[0] || '').toString();
+                setProductSearch(value);
+                confirm();
+              }}
+              size="small"
+              style={{ width: 90 }}
+            >
+              搜索
+            </Button>
+            <Button
+              onClick={() => {
+                if (clearFilters) clearFilters();
+                setSelectedKeys([]);
+                setProductSearch('');
+                confirm();
+              }}
+              size="small"
+              style={{ width: 90 }}
+            >
+              重置
+            </Button>
+          </Space>
+        </div>
+      ),
+      filterIcon: (filtered: boolean) => (
+        <SearchOutlined style={{ color: filtered || !!productSearch ? '#1890ff' : undefined }} />
+      ),
+      onFilter: (value: string | Key | boolean, record: Order): boolean => {
+        if (typeof value === 'string') {
+          const searchValue = value.toLowerCase();
+          return record.products.some(product => 
+            product.product_id?.toString().toLowerCase().includes(searchValue) ||
+            product.name?.toString().toLowerCase().includes(searchValue)
+          ) || false;
+        }
+        return false;
+      },
+      filteredValue: productSearch ? [productSearch] : null,
       render: (products: Order['products']) => (
         <div className="space-y-2">
           {products.map((product, idx) => (
@@ -488,7 +654,7 @@ export const OrderManagement: React.FC<OrderManagementProps> = ({ onEditOrder })
       title: '状态',
       dataIndex: 'status',
       key: 'status',
-      filterMode: 'menu',
+      filterMode: 'menu' as const,
       filters: [
         { text: '未付款', value: 'unpaid' },
         { text: '已付款', value: 'paid' },
@@ -500,7 +666,7 @@ export const OrderManagement: React.FC<OrderManagementProps> = ({ onEditOrder })
         { text: '换货', value: 'exchanged' },
       ],
       filteredValue: statusFilter ? [statusFilter] : null,
-      onFilter: (value: string, record: Order) => {
+      onFilter: (value: string | Key | boolean, record: Order): boolean => {
         return record.status === value;
       },
       render: (text: Order['status'], record: Order) => (
@@ -542,7 +708,7 @@ export const OrderManagement: React.FC<OrderManagementProps> = ({ onEditOrder })
       title: '创建时间',
       dataIndex: 'created_at',
       key: 'created_at',
-      filterDropdown: ({ setSelectedKeys, selectedKeys, confirm, clearFilters }: any) => (
+      filterDropdown: ({ setSelectedKeys, confirm, clearFilters }: any) => (
         <div style={{ padding: 8 }}>
           <DatePicker.RangePicker
             value={dateRange}
@@ -632,7 +798,7 @@ export const OrderManagement: React.FC<OrderManagementProps> = ({ onEditOrder })
     const lines = [
       `订单编号：${order.id}`,
       `----------------------------------------------------------`,
-      `收件人姓名：${order.customer_name}`,
+      `收件人姓名：${order.customer_name} (客户ID: ${order.customer_id})`,
       `联系方式：${order.customer_phone || ''}`,
       `收件地址：${order.shipping_address || ''}`,
       `-----------------------------------------------------------`,
@@ -640,12 +806,14 @@ export const OrderManagement: React.FC<OrderManagementProps> = ({ onEditOrder })
 
     // 添加商品信息
     const products = order.products || [];
-    products.forEach((product, index) => {
+    products.forEach((product) => {
       lines.push(
         `商品ID：${product.product_id}`,
+        `商品名称：${product.name}`,
         `销售属性：${product.color || ''} ${product.size || ''}`,
         `数量：${product.quantity}`,
         `价格：${product.price} 元`,
+        ``
       );
     });
 
@@ -709,11 +877,41 @@ export const OrderManagement: React.FC<OrderManagementProps> = ({ onEditOrder })
       }
     };
 
-    const previewText = generateOrderText(selectedOrder);
+    // 获取商品图片
+    const getProductImage = (product: Order['products'][0]) => {
+      if (!product.good_img) return null;
+      
+      try {
+        const imagesRaw = Array.isArray(product.good_img) 
+          ? product.good_img 
+          : JSON.parse(product.good_img as string);
+        
+        if (!imagesRaw || imagesRaw.length === 0) return null;
+        
+        // 优先显示尺码图
+        const sizeImage = imagesRaw.find((img: any) => 
+          typeof img === 'object' && img?.tag === '尺码图'
+        );
+        
+        if (sizeImage && sizeImage.url) {
+          return `${API_BASE_URL}${sizeImage.url}`;
+        }
+        
+        // 否则显示第一张图片
+        const firstImage = typeof imagesRaw[0] === 'string' 
+          ? imagesRaw[0] 
+          : imagesRaw[0]?.url;
+        
+        return firstImage ? `${API_BASE_URL}${firstImage}` : null;
+      } catch (e) {
+        console.error('Error parsing product image:', e);
+        return null;
+      }
+    };
 
     return (
       <Modal
-        title="订单预览"
+        title={<span style={{ color: '#fff' }}>订单预览</span>}
         open={isModalVisible}
         onCancel={() => setIsModalVisible(false)}
         footer={[
@@ -724,18 +922,139 @@ export const OrderManagement: React.FC<OrderManagementProps> = ({ onEditOrder })
             关闭
           </Button>
         ]}
-        width={600}
+        width={800}
+        styles={{
+          header: { backgroundColor: '#000', borderBottom: '1px solid #333' },
+          body: { backgroundColor: '#000', padding: 0 },
+          footer: { backgroundColor: '#000', borderTop: '1px solid #333' }
+        }}
       >
         <div style={{ 
-          fontFamily: 'monospace', 
-          whiteSpace: 'pre-line', 
-          backgroundColor: '#f5f5f5',
-          padding: '16px',
-          borderRadius: '6px',
+          backgroundColor: '#000',
+          color: '#fff',
+          padding: '24px',
           fontSize: '14px',
-          lineHeight: '1.5'
+          lineHeight: '1.8'
         }}>
-          {previewText}
+          {/* 订单编号 */}
+          <div style={{ marginBottom: '20px' }}>
+            <div style={{ fontSize: '16px', fontWeight: 'bold' }}>
+              订单编号：{selectedOrder.id}
+            </div>
+            <div style={{ 
+              borderBottom: '1px solid #333', 
+              margin: '10px 0' 
+            }} />
+          </div>
+
+          {/* 收件人信息 */}
+          <div style={{ marginBottom: '20px' }}>
+            <div style={{ marginBottom: '8px' }}>
+              收件人姓名：{selectedOrder.customer_name} 
+              <span style={{ 
+                color: '#ff4d4f',
+                marginLeft: '8px'
+              }}>
+                (客户ID: {selectedOrder.customer_id})
+              </span>
+            </div>
+            <div style={{ marginBottom: '8px' }}>
+              联系方式：{selectedOrder.customer_phone || ''}
+            </div>
+            <div style={{ marginBottom: '8px' }}>
+              收件地址：{selectedOrder.shipping_address || ''}
+            </div>
+            <div style={{ 
+              borderBottom: '1px solid #333', 
+              margin: '10px 0' 
+            }} />
+          </div>
+
+          {/* 商品信息 */}
+          <div style={{ marginBottom: '20px' }}>
+            {selectedOrder.products.map((product, index) => {
+              const productImage = getProductImage(product);
+              
+              return (
+                <div 
+                  key={index}
+                  style={{ 
+                    display: 'flex',
+                    gap: '16px',
+                    marginBottom: '16px',
+                    alignItems: 'flex-start'
+                  }}
+                >
+                  {/* 商品信息文字部分 */}
+                  <div style={{ flex: 1 }}>
+                    <div style={{ marginBottom: '4px' }}>
+                      商品ID：{product.product_id}
+                    </div>
+                    <div style={{ marginBottom: '4px', color: '#1890ff' }}>
+                      {product.name}
+                    </div>
+                    <div style={{ marginBottom: '4px' }}>
+                      销售属性：{product.color || ''} {product.size || ''}
+                    </div>
+                    <div style={{ marginBottom: '4px' }}>
+                      数量：{product.quantity}
+                    </div>
+                    <div>
+                      价格：{product.price} 元
+                    </div>
+                  </div>
+
+                  {/* 商品图片 */}
+                  {productImage && (
+                    <div style={{ 
+                      width: '120px',
+                      height: '120px',
+                      flexShrink: 0,
+                      border: '1px solid #333',
+                      borderRadius: '4px',
+                      overflow: 'hidden'
+                    }}>
+                      <img 
+                        src={productImage} 
+                        alt={product.name}
+                        style={{ 
+                          width: '100%',
+                          height: '100%',
+                          objectFit: 'cover'
+                        }}
+                        onError={(e) => {
+                          (e.target as HTMLImageElement).style.display = 'none';
+                        }}
+                      />
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+            
+            <div style={{ 
+              borderBottom: '1px solid #333', 
+              margin: '10px 0' 
+            }} />
+          </div>
+
+          {/* 总计和状态 */}
+          <div>
+            <div style={{ marginBottom: '8px', fontSize: '16px', fontWeight: 'bold' }}>
+              总计：{selectedOrder.total_amount} 元
+            </div>
+            <div style={{ marginTop: '16px' }}>
+              <div style={{ marginBottom: '8px' }}>
+                订单状态：{getStatusText(selectedOrder.status)}
+              </div>
+              <div style={{ marginBottom: '8px' }}>
+                客户备注：{selectedOrder.customer_notes || ''}
+              </div>
+              <div>
+                快递单号：{selectedOrder.internal_notes || ''}
+              </div>
+            </div>
+          </div>
         </div>
       </Modal>
     );
@@ -804,7 +1123,7 @@ export const OrderManagement: React.FC<OrderManagementProps> = ({ onEditOrder })
 
     try {
       // 准备导出数据
-      const selectedOrders = orders.filter(order => selectedRowKeys.includes(order.id));
+      const selectedOrders = displayOrders.filter(order => selectedRowKeys.includes(order.id));
       const exportData = selectedOrders.map(order => {
         const products = order.products || [];
         return products.map(product => ({
@@ -814,7 +1133,7 @@ export const OrderManagement: React.FC<OrderManagementProps> = ({ onEditOrder })
           shippingAddress: order.shipping_address || '',
           notes: order.customer_notes || '',
           productCode: product.product_id,
-          productName: product.product_name,
+          productName: product.name,
           attributes: `${product.color || ''}, ${product.size || ''}`.replace(/^, |, $/, '').trim() || '无',
           quantity: product.quantity
         }));
@@ -863,21 +1182,8 @@ export const OrderManagement: React.FC<OrderManagementProps> = ({ onEditOrder })
 
   // 处理导入订单
   const handleImportOrders = async (file: File) => {
-    const formData = new FormData();
-    formData.append('file', file);
-
     try {
-      const response = await fetch(`${API_BASE_URL}/api/orders/import`, {
-        method: 'POST',
-        body: formData,
-      });
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.detail || data.error || '导入失败');
-      }
-
+      const data = await importOrders(file);
       message.success(data.detail || `导入完成：成功 ${data.success_count} 条，失败 ${data.error_count} 条`);
       
       if (data.errors?.length > 0) {
@@ -897,8 +1203,8 @@ export const OrderManagement: React.FC<OrderManagementProps> = ({ onEditOrder })
                     失败详情：
                   </div>
                   <ul style={{ paddingLeft: '20px', margin: 0 }}>
-                    {data.errors.map((error: string, i: number) => (
-                      <li key={i} style={{ marginBottom: '4px', color: '#666' }}>
+                    {data.errors.map((error: string) => (
+                      <li key={error} style={{ marginBottom: '4px', color: '#666' }}>
                         <div style={{ whiteSpace: 'pre-wrap', wordWrap: 'break-word' }}>
                           {error}
                         </div>
@@ -932,7 +1238,7 @@ export const OrderManagement: React.FC<OrderManagementProps> = ({ onEditOrder })
   return (
     <div style={{ padding: '24px' }}>
       <h2>订单管理</h2>
-      <div style={{ marginBottom: '16px', display: 'flex', gap: '8px' }}>
+      <div style={{ marginBottom: '16px', display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
         <Button type="primary" onClick={() => fetchOrders()}>
           刷新列表
         </Button>
@@ -954,10 +1260,72 @@ export const OrderManagement: React.FC<OrderManagementProps> = ({ onEditOrder })
           导出所选订单
         </Button>
         <Button onClick={handleResetAllFilters}>重置筛选</Button>
+        <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+          <span style={{ color: '#666' }}>批量修改状态：</span>
+          <Select
+            style={{ width: 120 }}
+            placeholder="选择状态"
+            value={batchStatusValue || undefined}
+            onChange={setBatchStatusValue}
+            disabled={selectedRowKeys.length === 0}
+          >
+            <Select.Option value="unpaid">未付款</Select.Option>
+            <Select.Option value="paid">已付款</Select.Option>
+            <Select.Option value="unpurchased">未采购</Select.Option>
+            <Select.Option value="purchased">已采购</Select.Option>
+            <Select.Option value="unshipped">未发货</Select.Option>
+            <Select.Option value="shipped">已发货</Select.Option>
+            <Select.Option value="returned">退货</Select.Option>
+            <Select.Option value="exchanged">换货</Select.Option>
+          </Select>
+          <Button 
+            type="primary"
+            onClick={handleBatchStatusChange}
+            disabled={selectedRowKeys.length === 0 || !batchStatusValue}
+          >
+            确认修改
+          </Button>
+          {selectedRowKeys.length > 0 && (
+            <span style={{ color: '#1890ff' }}>
+              已选择 {selectedRowKeys.length} 个订单
+            </span>
+          )}
+        </div>
       </div>
+
+      {/* 搜索区域 */}
+      <div style={{ marginBottom: '16px', display: 'flex', gap: '16px', alignItems: 'center' }}>
+        <Input.Search
+          placeholder="搜索订单编号"
+          allowClear
+          style={{ width: 250 }}
+          value={topSearchType === 'orderId' ? topSearchInput : ''}
+          onChange={(e) => handleTopSearch(e.target.value, 'orderId')}
+          onSearch={(value) => handleTopSearch(value, 'orderId')}
+          prefix={<SearchOutlined />}
+        />
+        <Input.Search
+          placeholder="搜索商品ID或名称"
+          allowClear
+          style={{ width: 250 }}
+          value={topSearchType === 'product' ? topSearchInput : ''}
+          onChange={(e) => handleTopSearch(e.target.value, 'product')}
+          onSearch={(value) => handleTopSearch(value, 'product')}
+          prefix={<SearchOutlined />}
+        />
+        {topSearchInput && topSearchType && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <span style={{ color: '#666' }}>
+              {topSearchType === 'orderId' ? '订单编号' : '商品信息'}搜索: "{topSearchInput}"
+            </span>
+            <Button onClick={() => clearTopSearch()}>清除搜索</Button>
+          </div>
+        )}
+      </div>
+
       <Table
         columns={columns}
-        dataSource={orders}
+        dataSource={displayOrders}
         rowKey="id"
         loading={loading}
         rowSelection={{
@@ -969,7 +1337,7 @@ export const OrderManagement: React.FC<OrderManagementProps> = ({ onEditOrder })
         pagination={{
           current: pagination.current,
           pageSize: pagination.pageSize,
-          total: pagination.total,
+          total: displayOrders.length,
           showSizeChanger: true,
           pageSizeOptions: ['10', '20', '50', '100'],
           showQuickJumper: true,
