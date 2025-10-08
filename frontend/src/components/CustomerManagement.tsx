@@ -3,6 +3,7 @@ import { Table, Button, Modal, Form, Input, message, Space, Popconfirm, List } f
 import { DeleteOutlined, EditOutlined, CopyOutlined } from '@ant-design/icons';
 import AddressParser from './AddressParser';
 import { API_BASE_URL } from '../services/api';
+import { useAuth } from '../contexts/AuthContext';
 
 interface Customer {
   id: number;
@@ -15,9 +16,9 @@ interface Customer {
 }
 
 const CustomerManagement: React.FC = () => {
+  const { hasPermission } = useAuth();
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [isModalVisible, setIsModalVisible] = useState(false);
-  const [form] = Form.useForm();
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -28,6 +29,7 @@ const CustomerManagement: React.FC = () => {
   const [sortOrder, setSortOrder] = useState<'ascend' | 'descend' | null>(null);
   const [balanceInfo, setBalanceInfo] = useState<{ balance: number; transactions: any[] }>({ balance: 0, transactions: [] });
   const [transactionForm] = Form.useForm();
+  const [quickSearchInput, setQuickSearchInput] = useState('');
 
   const fetchCustomers = async (name?: string, phone?: string, order?: string) => {
     try {
@@ -51,12 +53,18 @@ const CustomerManagement: React.FC = () => {
         url += `?${queryString}`;
       }
       
+      const token = localStorage.getItem('access_token');
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json'
+      };
+      if (token) {
+        headers['Authorization'] = `Bearer ${token}`;
+      }
+      
       const response = await fetch(url, {
         method: 'GET',
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json'
-        }
+        headers
       });
       
       if (!response.ok) throw new Error('Failed to fetch customers');
@@ -79,12 +87,18 @@ const CustomerManagement: React.FC = () => {
       try {
         setLoading(true);
         setError(null);
+        const token = localStorage.getItem('access_token');
+        const headers: Record<string, string> = {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json'
+        };
+        if (token) {
+          headers['Authorization'] = `Bearer ${token}`;
+        }
+        
         const response = await fetch(`${API_BASE_URL}/api/customers/${selectedCustomer.id}/address`, {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Accept': 'application/json'
-          },
+          headers,
           body: JSON.stringify({ address: addressInfo }),
         });
 
@@ -100,49 +114,35 @@ const CustomerManagement: React.FC = () => {
     }
   };
 
-  const handleSubmit = async (values: any) => {
-    try {
-      setLoading(true);
-      setError(null);
-      const response = await fetch(`${API_BASE_URL}/api/customers`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json'
-        },
-        body: JSON.stringify(values),
-      });
-
-      if (!response.ok) throw new Error('Failed to create customer');
-
-      message.success('客户创建成功');
-      setIsModalVisible(false);
-      form.resetFields();
-      fetchCustomers();
-    } catch (error) {
-      setError('创建客户失败');
-    } finally {
-      setLoading(false);
-    }
-  };
-
   const handleDelete = async (id: number) => {
     try {
       setLoading(true);
       setError(null);
+      const token = localStorage.getItem('access_token');
+      const headers: Record<string, string> = {
+        'Accept': 'application/json'
+      };
+      if (token) {
+        headers['Authorization'] = `Bearer ${token}`;
+      }
+      
       const response = await fetch(`${API_BASE_URL}/api/customers/${id}`, {
         method: 'DELETE',
-        headers: {
-          'Accept': 'application/json'
-        }
+        headers
       });
 
-      if (!response.ok) throw new Error('Failed to delete customer');
+      if (!response.ok) {
+        const err = await response.json().catch(() => ({}));
+        const msg = err.error || err.message || '删除客户失败';
+        throw new Error(msg);
+      }
 
       message.success('客户删除成功');
       fetchCustomers();
     } catch (error) {
-      setError('删除客户失败');
+      const msg = error instanceof Error ? error.message : '删除客户失败';
+      setError(msg);
+      message.error(msg);
     } finally {
       setLoading(false);
     }
@@ -152,12 +152,18 @@ const CustomerManagement: React.FC = () => {
     try {
       setLoading(true);
       setError(null);
+      const token = localStorage.getItem('access_token');
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json'
+      };
+      if (token) {
+        headers['Authorization'] = `Bearer ${token}`;
+      }
+      
       const response = await fetch(`${API_BASE_URL}/api/customers/${selectedCustomer?.id}`, {
         method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json'
-        },
+        headers,
         body: JSON.stringify(values),
       });
 
@@ -212,7 +218,18 @@ const CustomerManagement: React.FC = () => {
     setIsUpdateModalVisible(true);
 
     // 获取余额与交易记录
-    fetch(`${API_BASE_URL}/api/customers/${customer.id}/balance`)
+    const token = localStorage.getItem('access_token');
+    const headers: Record<string, string> = {
+      'Accept': 'application/json'
+    };
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+    
+    fetch(`${API_BASE_URL}/api/customers/${customer.id}/balance`, {
+      method: 'GET',
+      headers
+    })
       .then(res => res.json())
       .then(data => setBalanceInfo(data))
       .catch(() => {});
@@ -285,17 +302,6 @@ const CustomerManagement: React.FC = () => {
       ),
     },
     {
-      title: '微信号',
-      dataIndex: 'wechat',
-      key: 'wechat',
-      render: (wechat: string) => (
-        <Space>
-          <span>{wechat}</span>
-          <CopyOutlined onClick={() => handleCopy(wechat)} className="cursor-pointer text-gray-400 hover:text-blue-500" />
-        </Space>
-      ),
-    },
-    {
       title: '电话',
       dataIndex: 'phone',
       key: 'phone',
@@ -360,9 +366,10 @@ const CustomerManagement: React.FC = () => {
       title: '默认地址',
       dataIndex: 'default_address',
       key: 'default_address',
+      width: 400,
       render: (address: string) => (
         <Space>
-          <span title={address}>{address && address.length > 3 ? `${address.substring(0, 3)}...` : address}</span>
+          <span>{address}</span>
           <CopyOutlined onClick={() => handleCopy(address)} className="cursor-pointer text-gray-400 hover:text-blue-500" />
         </Space>
       ),
@@ -375,18 +382,33 @@ const CustomerManagement: React.FC = () => {
           <Button onClick={() => showUpdateModal(record)}>
             <EditOutlined />
           </Button>
-          <Popconfirm
-            title="确定删除吗?"
-            onConfirm={() => handleDelete(record.id)}
-          >
-            <Button danger>
-              <DeleteOutlined />
-            </Button>
-          </Popconfirm>
+          {hasPermission('customer.delete') && (
+            <Popconfirm
+              title="确定删除吗?"
+              onConfirm={() => handleDelete(record.id)}
+            >
+              <Button danger>
+                <DeleteOutlined />
+              </Button>
+            </Popconfirm>
+          )}
         </Space>
       ),
     },
   ];
+
+  // 过滤客户列表
+  const filteredCustomers = React.useMemo(() => {
+    if (!quickSearchInput.trim()) return customers;
+    
+    const searchValue = quickSearchInput.toLowerCase();
+    return customers.filter(customer => 
+      customer.name?.toLowerCase().includes(searchValue) ||
+      customer.pinyin?.toLowerCase().includes(searchValue) ||
+      customer.phone?.includes(searchValue) ||
+      customer.default_address?.toLowerCase().includes(searchValue)
+    );
+  }, [customers, quickSearchInput]);
 
   return (
     <div className="space-y-6">
@@ -406,13 +428,25 @@ const CustomerManagement: React.FC = () => {
         />
       </div>
 
+      {/* 快速搜索框 */}
+      <div className="mb-4">
+        <Input.Search
+          placeholder="快速搜索客户（姓名、拼音、电话、地址）"
+          allowClear
+          value={quickSearchInput}
+          onChange={(e) => setQuickSearchInput(e.target.value)}
+          onSearch={(value) => setQuickSearchInput(value)}
+          style={{ width: 400 }}
+        />
+      </div>
+
       <div>
         {loading ? (
           <div className="p-4 text-center">加载中...</div>
         ) : (
           <Table
             columns={columns}
-            dataSource={customers}
+            dataSource={filteredCustomers}
             rowKey="id"
             pagination={{
               pageSize: 10,
@@ -498,8 +532,17 @@ const CustomerManagement: React.FC = () => {
                   onClick={async () => {
                     if (!selectedCustomer) return;
                     try {
+                      const token = localStorage.getItem('access_token');
+                      const headers: Record<string, string> = {
+                        'Accept': 'application/json'
+                      };
+                      if (token) {
+                        headers['Authorization'] = `Bearer ${token}`;
+                      }
+                      
                       const res = await fetch(`${API_BASE_URL}/api/customers/${selectedCustomer.id}/balance/${item.id}`, {
                         method: 'DELETE',
+                        headers
                       });
                       if (!res.ok) throw new Error('failed');
                       const data = await res.json();
@@ -528,9 +571,17 @@ const CustomerManagement: React.FC = () => {
         <Form form={transactionForm} layout="inline" onFinish={async (values) => {
           if (!selectedCustomer) return;
           try {
+            const token = localStorage.getItem('access_token');
+            const headers: Record<string, string> = {
+              'Content-Type': 'application/json'
+            };
+            if (token) {
+              headers['Authorization'] = `Bearer ${token}`;
+            }
+            
             const res = await fetch(`${API_BASE_URL}/api/customers/${selectedCustomer.id}/balance`, {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
+              headers,
               body: JSON.stringify(values),
             });
             if (!res.ok) throw new Error('failed');
