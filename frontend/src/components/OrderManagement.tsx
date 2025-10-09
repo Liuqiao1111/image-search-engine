@@ -66,6 +66,7 @@ export const OrderManagement: React.FC<OrderManagementProps> = () => {
   const [topSearchInput, setTopSearchInput] = useState('');
   const [topSearchType, setTopSearchType] = useState<'orderId' | 'product' | null>(null);
   const [displayOrders, setDisplayOrders] = useState<Order[]>([]);
+  const [globalOrderIdSearch, setGlobalOrderIdSearch] = useState('');
 
   // 获取订单列表
   const fetchOrders = async (
@@ -101,6 +102,11 @@ export const OrderManagement: React.FC<OrderManagementProps> = () => {
       // 客户ID搜索参数
       if (customerIdSearch && customerIdSearch.trim() !== '') {
         params.append('customer_id', customerIdSearch.trim());
+      }
+
+      // 全局订单ID搜索参数
+      if (globalOrderIdSearch && globalOrderIdSearch.trim() !== '') {
+        params.append('id', globalOrderIdSearch.trim());
       }
 
 
@@ -248,27 +254,25 @@ export const OrderManagement: React.FC<OrderManagementProps> = () => {
     setProductSearch('');
     setTopSearchInput('');
     setTopSearchType(null);
+    setGlobalOrderIdSearch('');
     setPagination(prev => ({ ...prev, current: 1 }));
     fetchOrders(1, pagination.pageSize);
   };
 
-  // 当订单列表更新时，重新应用顶部搜索过滤
+  // 当订单列表更新时，重新应用顶部搜索过滤（仅针对商品搜索）
   useEffect(() => {
-    if (topSearchInput && topSearchType) {
-      const filtered = orders.filter(order => {
-        if (topSearchType === 'orderId') {
-          return order.id?.toString().includes(topSearchInput);
-        } else if (topSearchType === 'product') {
-          const searchValue = topSearchInput.toLowerCase();
-          return order.products.some(product => 
-            product.product_id?.toString().toLowerCase().includes(searchValue) ||
-            product.name?.toString().toLowerCase().includes(searchValue)
-          );
-        }
-        return true;
-      });
+    if (topSearchInput && topSearchType === 'product') {
+      // 商品搜索：前端过滤
+      const searchValue = topSearchInput.toLowerCase();
+      const filtered = orders.filter(order => 
+        order.products.some(product => 
+          product.product_id?.toString().toLowerCase().includes(searchValue) ||
+          product.name?.toString().toLowerCase().includes(searchValue)
+        )
+      );
       setDisplayOrders(filtered);
     } else {
+      // 订单ID搜索由后端处理，或没有搜索
       setDisplayOrders(orders);
     }
   }, [orders, topSearchInput, topSearchType]);
@@ -278,38 +282,33 @@ export const OrderManagement: React.FC<OrderManagementProps> = () => {
     // 如果切换了搜索类型，清除之前的搜索
     if (topSearchType && topSearchType !== type) {
       setTopSearchInput('');
+      setGlobalOrderIdSearch('');
     }
     
     setTopSearchType(type);
     setTopSearchInput(value);
     
     if (!value.trim()) {
-      setDisplayOrders(orders);
       setTopSearchType(null);
+      setGlobalOrderIdSearch('');
       return;
     }
     
-    // 根据搜索类型过滤订单
-    const filtered = orders.filter(order => {
-      if (type === 'orderId') {
-        return order.id?.toString().includes(value);
-      } else {
-        const searchValue = value.toLowerCase();
-        return order.products.some(product => 
-          product.product_id?.toString().toLowerCase().includes(searchValue) ||
-          product.name?.toString().toLowerCase().includes(searchValue)
-        );
-      }
-    });
-    
-    setDisplayOrders(filtered);
+    // 根据搜索类型处理
+    if (type === 'orderId') {
+      // 订单ID搜索：设置全局搜索参数，由useEffect触发后端API调用
+      setGlobalOrderIdSearch(value);
+    } else {
+      // 商品搜索：前端过滤，由useEffect处理
+      // 不需要在这里做任何事，useEffect会处理
+    }
   };
 
   // 清除顶部搜索
   const clearTopSearch = () => {
     setTopSearchInput('');
     setTopSearchType(null);
-    setDisplayOrders(orders);
+    setGlobalOrderIdSearch('');
   };
 
   const getColumnSearchProps = (dataIndex: string) => ({
@@ -1228,7 +1227,7 @@ export const OrderManagement: React.FC<OrderManagementProps> = () => {
   // 使用 useEffect 监听 statusFilter 和 dateRange 变化，customerIdSearch 通过按钮触发
   useEffect(() => {
     fetchOrders(1);
-  }, [statusFilter, dateRange]);
+  }, [statusFilter, dateRange, globalOrderIdSearch]);
 
   // 初始加载
   useEffect(() => {
@@ -1337,7 +1336,7 @@ export const OrderManagement: React.FC<OrderManagementProps> = () => {
         pagination={{
           current: pagination.current,
           pageSize: pagination.pageSize,
-          total: displayOrders.length,
+          total: pagination.total,
           showSizeChanger: true,
           pageSizeOptions: ['10', '20', '50', '100'],
           showQuickJumper: true,
