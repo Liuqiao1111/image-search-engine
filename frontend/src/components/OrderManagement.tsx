@@ -1,10 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { Modal, Select, message, Table, Button, Popconfirm, Space, Input, Upload, DatePicker, Form } from 'antd';
-import { SearchOutlined, UploadOutlined, SortAscendingOutlined, SortDescendingOutlined } from '@ant-design/icons';
+import { SearchOutlined, UploadOutlined, SortAscendingOutlined, SortDescendingOutlined, FileAddOutlined } from '@ant-design/icons';
 import type { TablePaginationConfig, SorterResult, Key } from 'antd/es/table/interface';
 import ExcelJS from 'exceljs';
 import type { Dayjs } from 'dayjs';
-import { updateOrderNotes } from '../services/api';
+import { updateOrderNotes, generateSupplyFromOrders } from '../services/api';
 import { deleteOrder, updateOrderStatus, importOrders } from '../services/orderApi';
 
 interface Order {
@@ -67,6 +67,7 @@ export const OrderManagement: React.FC<OrderManagementProps> = () => {
   const [topSearchType, setTopSearchType] = useState<'orderId' | 'product' | null>(null);
   const [displayOrders, setDisplayOrders] = useState<Order[]>([]);
   const [globalOrderIdSearch, setGlobalOrderIdSearch] = useState('');
+  const [globalProductIdSearch, setGlobalProductIdSearch] = useState('');
 
   // 获取订单列表
   const fetchOrders = async (
@@ -107,6 +108,11 @@ export const OrderManagement: React.FC<OrderManagementProps> = () => {
       // 全局订单ID搜索参数
       if (globalOrderIdSearch && globalOrderIdSearch.trim() !== '') {
         params.append('id', globalOrderIdSearch.trim());
+      }
+
+      // 全局商品ID搜索参数
+      if (globalProductIdSearch && globalProductIdSearch.trim() !== '') {
+        params.append('product_id', globalProductIdSearch.trim());
       }
 
 
@@ -195,7 +201,13 @@ export const OrderManagement: React.FC<OrderManagementProps> = () => {
       await updateOrderStatus(orderId, newStatus);
       // 刷新订单列表
       fetchOrders();
-      message.success('订单状态更新成功');
+      
+      // 如果状态改为"已发货"，提示用户供应记录也已自动更新
+      if (newStatus === 'shipped') {
+        message.success('订单状态已更新为"已发货"，对应的供应记录已自动标记为"已到货"', 5);
+      } else {
+        message.success('订单状态更新成功');
+      }
     } catch (error) {
       console.error('更新订单状态时出错:', error);
       message.error(error instanceof Error ? error.message : '更新订单状态失败');
@@ -220,7 +232,17 @@ export const OrderManagement: React.FC<OrderManagementProps> = () => {
           updateOrderStatus(parseInt(orderId.toString()), batchStatusValue)
         )
       );
-      message.success(`成功更新 ${selectedRowKeys.length} 个订单的状态`);
+      
+      // 如果批量改为"已发货"，提示用户供应记录也已自动更新
+      if (batchStatusValue === 'shipped') {
+        message.success(
+          `成功更新 ${selectedRowKeys.length} 个订单为"已发货"，对应的供应记录已自动标记为"已到货"`,
+          5
+        );
+      } else {
+        message.success(`成功更新 ${selectedRowKeys.length} 个订单的状态`);
+      }
+      
       setBatchStatusValue('');
       setSelectedRowKeys([]);
       fetchOrders();
@@ -255,27 +277,15 @@ export const OrderManagement: React.FC<OrderManagementProps> = () => {
     setTopSearchInput('');
     setTopSearchType(null);
     setGlobalOrderIdSearch('');
+    setGlobalProductIdSearch('');
     setPagination(prev => ({ ...prev, current: 1 }));
     fetchOrders(1, pagination.pageSize);
   };
 
-  // 当订单列表更新时，重新应用顶部搜索过滤（仅针对商品搜索）
+  // 当订单列表更新时，更新显示订单
   useEffect(() => {
-    if (topSearchInput && topSearchType === 'product') {
-      // 商品搜索：前端过滤
-      const searchValue = topSearchInput.toLowerCase();
-      const filtered = orders.filter(order => 
-        order.products.some(product => 
-          product.product_id?.toString().toLowerCase().includes(searchValue) ||
-          product.name?.toString().toLowerCase().includes(searchValue)
-        )
-      );
-      setDisplayOrders(filtered);
-    } else {
-      // 订单ID搜索由后端处理，或没有搜索
-      setDisplayOrders(orders);
-    }
-  }, [orders, topSearchInput, topSearchType]);
+    setDisplayOrders(orders);
+  }, [orders]);
 
   // 处理顶部搜索逻辑
   const handleTopSearch = (value: string, type: 'orderId' | 'product') => {
@@ -283,6 +293,7 @@ export const OrderManagement: React.FC<OrderManagementProps> = () => {
     if (topSearchType && topSearchType !== type) {
       setTopSearchInput('');
       setGlobalOrderIdSearch('');
+      setGlobalProductIdSearch('');
     }
     
     setTopSearchType(type);
@@ -291,6 +302,7 @@ export const OrderManagement: React.FC<OrderManagementProps> = () => {
     if (!value.trim()) {
       setTopSearchType(null);
       setGlobalOrderIdSearch('');
+      setGlobalProductIdSearch('');
       return;
     }
     
@@ -299,8 +311,8 @@ export const OrderManagement: React.FC<OrderManagementProps> = () => {
       // 订单ID搜索：设置全局搜索参数，由useEffect触发后端API调用
       setGlobalOrderIdSearch(value);
     } else {
-      // 商品搜索：前端过滤，由useEffect处理
-      // 不需要在这里做任何事，useEffect会处理
+      // 商品ID搜索：设置全局搜索参数，由useEffect触发后端API调用
+      setGlobalProductIdSearch(value);
     }
   };
 
@@ -309,6 +321,7 @@ export const OrderManagement: React.FC<OrderManagementProps> = () => {
     setTopSearchInput('');
     setTopSearchType(null);
     setGlobalOrderIdSearch('');
+    setGlobalProductIdSearch('');
   };
 
   const getColumnSearchProps = (dataIndex: string) => ({
@@ -878,14 +891,22 @@ export const OrderManagement: React.FC<OrderManagementProps> = () => {
 
     // 获取商品图片
     const getProductImage = (product: Order['products'][0]) => {
-      if (!product.good_img) return null;
+      console.log('[OrderPreview] getProductImage input product:', product);
+      if (!product.good_img) {
+        console.log('[OrderPreview] product has no good_img field, product_id =', product.product_id);
+        return null;
+      }
       
       try {
         const imagesRaw = Array.isArray(product.good_img) 
           ? product.good_img 
           : JSON.parse(product.good_img as string);
+        console.log('[OrderPreview] parsed imagesRaw from good_img:', imagesRaw);
         
-        if (!imagesRaw || imagesRaw.length === 0) return null;
+        if (!imagesRaw || imagesRaw.length === 0) {
+          console.log('[OrderPreview] imagesRaw is empty for product_id =', product.product_id);
+          return null;
+        }
         
         // 优先显示尺码图
         const sizeImage = imagesRaw.find((img: any) => 
@@ -893,17 +914,21 @@ export const OrderManagement: React.FC<OrderManagementProps> = () => {
         );
         
         if (sizeImage && sizeImage.url) {
-          return `${API_BASE_URL}${sizeImage.url}`;
+          const url = `${API_BASE_URL}${sizeImage.url}`;
+          console.log('[OrderPreview] use sizeImage url for product_id =', product.product_id, 'url =', url);
+          return url;
         }
         
         // 否则显示第一张图片
         const firstImage = typeof imagesRaw[0] === 'string' 
           ? imagesRaw[0] 
           : imagesRaw[0]?.url;
+        const finalUrl = firstImage ? `${API_BASE_URL}${firstImage}` : null;
+        console.log('[OrderPreview] use first image for product_id =', product.product_id, 'url =', finalUrl);
         
-        return firstImage ? `${API_BASE_URL}${firstImage}` : null;
+        return finalUrl;
       } catch (e) {
-        console.error('Error parsing product image:', e);
+        console.error('Error parsing product image:', e, 'product:', product);
         return null;
       }
     };
@@ -973,6 +998,7 @@ export const OrderManagement: React.FC<OrderManagementProps> = () => {
           <div style={{ marginBottom: '20px' }}>
             {selectedOrder.products.map((product, index) => {
               const productImage = getProductImage(product);
+              console.log('[OrderPreview] render product in modal:', { product, productImage });
               
               return (
                 <div 
@@ -986,8 +1012,24 @@ export const OrderManagement: React.FC<OrderManagementProps> = () => {
                 >
                   {/* 商品信息文字部分 */}
                   <div style={{ flex: 1 }}>
-                    <div style={{ marginBottom: '4px' }}>
-                      商品ID：{product.product_id}
+                    <div style={{ marginBottom: '4px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <span>商品ID：{product.product_id}</span>
+                      {productImage && (
+                        <img 
+                          src={productImage} 
+                          alt={product.name}
+                          style={{ 
+                            width: '40px',
+                            height: '40px',
+                            objectFit: 'cover',
+                            borderRadius: '4px',
+                            border: '1px solid #333',
+                          }}
+                          onError={(e) => {
+                            (e.target as HTMLImageElement).style.display = 'none';
+                          }}
+                        />
+                      )}
                     </div>
                     <div style={{ marginBottom: '4px', color: '#1890ff' }}>
                       {product.name}
@@ -1224,10 +1266,61 @@ export const OrderManagement: React.FC<OrderManagementProps> = () => {
     }
   };
 
-  // 使用 useEffect 监听 statusFilter 和 dateRange 变化，customerIdSearch 通过按钮触发
-  useEffect(() => {
-    fetchOrders(1);
-  }, [statusFilter, dateRange, globalOrderIdSearch]);
+  // 生成采购清单
+  const handleGenerateSupply = async () => {
+    if (selectedRowKeys.length === 0) {
+      message.warning('请先选择要生成采购清单的订单');
+      return;
+    }
+    
+    Modal.confirm({
+      title: '确认生成采购清单',
+      content: `将为选中的 ${selectedRowKeys.length} 个订单生成采购清单，确认继续吗？`,
+      okText: '确认生成',
+      cancelText: '取消',
+      onOk: async () => {
+        try {
+          setLoading(true);
+          const result = await generateSupplyFromOrders(
+            selectedRowKeys.map(id => parseInt(id.toString()))
+          );
+          
+          const successMessage = [
+            `成功生成采购清单！`,
+            `商品: ${result.total_products}`,
+            `新建: ${result.created_records}`,
+            `更新: ${result.updated_records}`,
+            `批次: ${result.created_batches + result.updated_batches}`,
+            `明细: ${result.created_items}`
+          ].join(' | ');
+          
+          message.success(successMessage, 5);
+          
+          // 清除选择
+          setSelectedRowKeys([]);
+          
+          // 提示切换到供应页面
+          Modal.info({
+            title: '采购清单已生成',
+            content: (
+              <div>
+                <p>供应记录已成功创建，您可以：</p>
+                <ul>
+                  <li>切换到"供应"标签页查看采购记录</li>
+                  <li>在供应页面勾选已到货的商品</li>
+                  <li>修改商品的来源类型（采购/直发/库存）</li>
+                </ul>
+              </div>
+            ),
+          });
+        } catch (error) {
+          message.error('生成采购清单失败: ' + (error as Error).message);
+        } finally {
+          setLoading(false);
+        }
+      },
+    });
+  };
 
   // 初始加载
   useEffect(() => {
@@ -1257,6 +1350,14 @@ export const OrderManagement: React.FC<OrderManagementProps> = () => {
           disabled={selectedRowKeys.length === 0}
         >
           导出所选订单
+        </Button>
+        <Button 
+          type="primary"
+          icon={<FileAddOutlined />}
+          onClick={handleGenerateSupply}
+          disabled={selectedRowKeys.length === 0}
+        >
+          生成采购清单 ({selectedRowKeys.length})
         </Button>
         <Button onClick={handleResetAllFilters}>重置筛选</Button>
         <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>

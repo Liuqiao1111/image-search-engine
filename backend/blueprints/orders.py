@@ -1,5 +1,5 @@
 from flask import Blueprint, request, jsonify, current_app
-from models import db, Order, Product, Customer
+from models import db, Order, Product, Customer, SupplyItem, SupplyBatch, SupplyRecord
 import uuid # For generating unique order numbers
 from datetime import datetime
 import json
@@ -111,6 +111,7 @@ def list_orders():
         status (str): 订单状态，可选
         start_date (str): 开始日期，格式：YYYY-MM-DD，可选
         end_date (str): 结束日期，格式：YYYY-MM-DD，可选
+        product_id (str): 商品ID，可选
         sort (str): 排序字段，可选，默认按创建时间倒序
         order (str): 排序方向，可选，asc或desc，默认desc
     """
@@ -119,10 +120,11 @@ def list_orders():
         page = request.args.get('page', 1, type=int)
         per_page = request.args.get('per_page', 10, type=int)
         customer_id = request.args.get('customer_id', type=int)
-        order_id = request.args.get('id')
+        order_id = request.args.get('id', type=int)
         status = request.args.get('status')
         start_date = request.args.get('start_date')
         end_date = request.args.get('end_date')
+        product_id = request.args.get('product_id', type=int)
         sort_field = request.args.get('sort', 'created_at')
         sort_order = request.args.get('order', 'desc')
 
@@ -136,6 +138,14 @@ def list_orders():
             query = query.filter(Order.id == order_id)
         if status:
             query = query.filter(Order.status == status)
+        if product_id:
+            # 搜索JSON字段中的商品ID
+            # 注意：数据库中的 products 字段存储的是双重编码的字符串
+            # 实际存储格式: "[{\"product_id\": 9, ...}]"
+            # 使用精确匹配模式，包含转义字符和逗号，避免匹配到 quantity 等其他字段
+            # 4个反斜杠 \\\\ 在 Python 中表示 2 个反斜杠，传给 SQL 匹配 \"
+            pattern = f'%product_id\\\\": {product_id},%'
+            query = query.filter(Order.products.like(pattern))
         # else:
         #     # 默认不展示已发货的订单，除非显式筛选 status=shipped
         #     query = query.filter(Order.status != 'shipped')
@@ -166,10 +176,39 @@ def list_orders():
         # 执行分页查询
         paginated_orders = query.paginate(page=page, per_page=per_page, error_out=False)
         
+        # 收集所有商品ID用于批量查询
+        product_ids = set()
+        for order in paginated_orders.items:
+            try:
+                products_str = order.products
+                products_list = json.loads(products_str) if isinstance(products_str, str) else products_str
+                if isinstance(products_list, list):
+                    for p in products_list:
+                        if isinstance(p, dict) and 'product_id' in p:
+                            product_ids.add(p['product_id'])
+            except Exception:
+                pass
+
+        # 批量查询商品信息
+        product_map = {}
+        if product_ids:
+            products = Product.query.filter(Product.id.in_(product_ids)).all()
+            product_map = {p.id: p for p in products}
+
         # 准备响应数据
         orders_data = []
         for order in paginated_orders.items:
             order_dict = order.to_dict()
+
+            # 补充商品的图片信息
+            products_list = order_dict.get('products', [])
+            if isinstance(products_list, list):
+                for p in products_list:
+                    if isinstance(p, dict) and 'product_id' in p:
+                        product = product_map.get(p['product_id'])
+                        if product and not p.get('good_img'):
+                            p['good_img'] = product.good_img
+
             customer = Customer.query.get(order.customer_id)
             if customer:
                 order_dict.update({
@@ -210,6 +249,7 @@ def update_order_status(order_id):
         if 'status' not in data:
             return jsonify({'error': '缺少状态字段'}), 400
             
+        old_status = order.status
         new_status = data['status']
         allowed_statuses = ['unpaid', 'paid', 'unpurchased', 'purchased', 'unshipped', 'shipped', 'returned', 'exchanged']
         
@@ -219,6 +259,32 @@ def update_order_status(order_id):
         # 更新状态
         order.status = new_status
         order.updated_at = datetime.now()
+        
+        # 如果订单状态变为"已发货"，自动更新供应跟踪中的到货状态
+        if new_status == 'shipped' and old_status != 'shipped':
+            try:
+                # 查找该订单对应的所有供应明细项（通过订单ID匹配）
+                supply_items = SupplyItem.query.filter_by(order_id=str(order.id)).all()
+                
+                # 更新每个明细项的到货状态
+                for item in supply_items:
+                    if not item.is_arrived:  # 只更新未到货的项
+                        # 更新 item 状态
+                        item.is_arrived = True
+                        
+                        # 获取关联的批次和记录
+                        batch = SupplyBatch.query.get(item.supply_batch_id)
+                        record = SupplyRecord.query.get(batch.supply_record_id)
+                        
+                        # 更新批次和记录的到货数量
+                        batch.arrived_quantity += item.quantity
+                        record.total_arrived_quantity += item.quantity
+                
+                if supply_items:
+                    current_app.logger.info(f'订单 {order.id} 标记为已发货，自动更新了 {len(supply_items)} 个供应明细项为已到货')
+            except Exception as supply_error:
+                # 供应更新失败不影响订单状态更新
+                current_app.logger.error(f'更新供应记录时出错: {str(supply_error)}')
             
         db.session.commit()
         return jsonify(order.to_dict())

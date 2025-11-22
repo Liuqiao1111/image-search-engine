@@ -14,7 +14,7 @@ import io
 import time
 import random
 from pathlib import Path
-from models import ProductImage,Product,db
+from models import ProductImage,db
 load_dotenv()
 
 # 设置DashScope API密钥
@@ -28,7 +28,7 @@ DB_CONFIG = {
     'port': int(os.getenv('DB_PORT', 3306)),
     'user': os.getenv('DB_USER', 'root'),
     'password': os.getenv('DB_PASSWORD', 'zhang7481592630'),
-    'database': os.getenv('DB_NAME', 'product_crm'),
+    'database': os.getenv('DB_NAME', 'xiangyipackage'),
     'charset': 'utf8mb4'
 }
 
@@ -87,7 +87,7 @@ class VectorProductIndex:
         retrieved_vectors_list = []
         with self.conn.cursor() as cursor:
             # 同时选择 product_images.id 和 vector
-            cursor.execute("SELECT id, vector FROM product_images ORDER BY id")
+            cursor.execute("SELECT id, vector FROM product_images ORDER BY product_id")
             rows = cursor.fetchall()
             if rows:
                 for db_id, vector_blob in rows:
@@ -254,22 +254,26 @@ class VectorProductIndex:
             for i, (distance, vector_id) in enumerate(zip(distances[0], indices[0])):
                 if vector_id == -1:  # 没有找到匹配的向量
                     continue
-                    
+
                 # 查询匹配图片的商品信息 (vector_id 是从0开始的索引，而数据库ID从1开始)
                 product_image = ProductImage.query.filter_by(id=int(vector_id) + 1).first()
-                
+
                 if product_image:
                     # 获取关联的产品
                     product = product_image.product
-                    
+
                     if product:
-                        similarity_score = float(1 / (1 + distance)) # 确保转换为原生 float
+                        similarity_score = float(1 / (1 + distance))  # 确保转换为原生 float
+                        # 返回更多前端需要的字段
                         results.append({
-                            'product_id': product.id,
+                            'id': product.id,
                             'similarity': similarity_score,
-                            'image_path': product_image.image_path
+                            'image_path': product_image.image_path,
+                            'price': float(product.price) if product.price is not None else None,
+                            'sale_price': float(product.sale_price) if getattr(product, 'sale_price', None) is not None else None,
+                            'name': product.name
                         })
-            
+
         except Exception as e:
             print(f"搜索商品时发生错误: {e}")
             raise

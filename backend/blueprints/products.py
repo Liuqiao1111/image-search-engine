@@ -1,4 +1,4 @@
-from flask import Blueprint, request, jsonify, current_app, send_from_directory
+from flask import Blueprint, request, jsonify, current_app, send_from_directory, g
 from werkzeug.utils import secure_filename
 import os
 import requests
@@ -337,7 +337,7 @@ def search_products():
         if 'PRODUCT_INDEX' not in current_app.config:
             return jsonify({'error': '向量搜索未配置'}), 500
         product_index = current_app.config['PRODUCT_INDEX']
-        import pdb;pdb.set_trace()
+        # import pdb;pdb.set_trace()
         # 处理图片上传
         if 'image' in request.files:
             file = request.files['image']
@@ -370,6 +370,7 @@ def search_products():
                             'name': product.name,
                             'description': product.description,
                             'price': product.price, 
+                            'sale_price': product.sale_price,
                             'similarity': result.get('similarity'),
                             'image_path': result.get('image_path') 
                         }

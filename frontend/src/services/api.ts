@@ -1,18 +1,35 @@
-// API基础URL - 智能检测局域网访问
+// API基础URL - 支持环境变量并智能检测访问地址
 const getApiBaseUrl = () => {
+  // 优先使用显式配置的环境变量，便于公网/反向代理等部署场景
+  const configuredUrl = import.meta.env.VITE_API_BASE_URL;
+  if (configuredUrl && configuredUrl.trim()) {
+    return configuredUrl.replace(/\/$/, '');
+  }
+
   // 根据当前访问地址智能设置后端地址
-  const hostname = window.location.hostname;
-  console.log('hostname', hostname);
+  const { hostname, port, protocol } = window.location;
+
   // 如果通过 localhost 或 127.0.0.1 访问
   if (hostname === 'localhost' || hostname === '127.0.0.1') {
-    return 'http://localhost:5000';
+    return `${protocol}//localhost:5000`;
   }
   
+  // 如果当前端口本身就是常见的后端端口或通过反向代理暴露
+  if (!port || ['80', '443', '5000'].includes(port)) {
+    return `${protocol}//${hostname}${port ? `:${port}` : ''}`;
+  }
+
   // 如果通过局域网 IP 访问，使用相同的 IP
-  return `http://${hostname}:5000`;
+  return `${protocol}//${hostname}:5000`;
 };
-// export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000';
 export const API_BASE_URL = getApiBaseUrl();
+
+// 获取默认请求头
+const getDefaultHeaders = (): Record<string, string> => {
+  return {
+    'Content-Type': 'application/json'
+  };
+};
 
 export interface ProductInfo {
   id?: number | string;
@@ -112,6 +129,7 @@ export const getProductById = async (productId: number | string): Promise<Produc
   try {
     const response = await fetch(`${API_BASE_URL}/api/products/${String(productId)}`, {
       method: 'GET',
+      headers: getDefaultHeaders(),
     });
 
     if (!response.ok) {
@@ -266,9 +284,7 @@ export const parseAndSaveAddress = async (text: string): Promise<AddressInfo> =>
 export const addCustomer = async (customerInfo: AddressInfo): Promise<{ message: string; customer_id: number }> => {
   const response = await fetch(`${API_BASE_URL}/api/customers`, {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
+    headers: getDefaultHeaders(),
     body: JSON.stringify(customerInfo),
   });
 
@@ -281,7 +297,10 @@ export const addCustomer = async (customerInfo: AddressInfo): Promise<{ message:
 
 // 获取所有产品
 export const getProducts = async (): Promise<ProductInfo[]> => {
-  const response = await fetch(`${API_BASE_URL}/api/products`);
+  const response = await fetch(`${API_BASE_URL}/api/products`, {
+    method: 'GET',
+    headers: getDefaultHeaders()
+  });
   if (!response.ok) {
     const error = await response.json();
     throw new Error(error.error || '获取产品列表失败');
@@ -323,6 +342,7 @@ export const updateProduct = async (productId: number | string, formData: FormDa
 export const deleteProduct = async (productId: number | string): Promise<{ message: string }> => {
   const response = await fetch(`${API_BASE_URL}/api/products/${String(productId)}`, {
     method: 'DELETE',
+    headers: getDefaultHeaders(),
   });
 
   if (!response.ok) {
@@ -381,9 +401,7 @@ export const deleteProductImage = async (productId: number | string, filename: s
   
   const response = await fetch(`${API_BASE_URL}/api/products/images/${String(productId)}/${cleanFilename}`, {
     method: 'DELETE',
-    headers: {
-      'Content-Type': 'application/json',
-    },
+    headers: getDefaultHeaders(),
   });
   
   if (!response.ok) {
@@ -396,11 +414,10 @@ export const deleteProductImage = async (productId: number | string, filename: s
 
 // 构建向量索引（用于图片相似度检索）
 export const buildVectorIndex = async (): Promise<{ message: string; status: string }> => {
+  // 当前后端实现为GET + SSE，保留此函数但不建议使用（推荐 buildVectorIndexSSE）
   const response = await fetch(`${API_BASE_URL}/api/products/build-vector-index`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
+    method: 'GET',
+    headers: getDefaultHeaders(),
   });
 
   if (!response.ok) {
@@ -421,7 +438,8 @@ export interface BuildVectorIndexHandlers {
 }
 
 export const buildVectorIndexSSE = (handlers: BuildVectorIndexHandlers): (() => void) => {
-  const eventSource = new EventSource(`${API_BASE_URL}/api/products/build-vector-index/sse`);
+  const url = `${API_BASE_URL}/api/products/build-vector-index/sse`;
+  const eventSource = new EventSource(url);
 
   eventSource.onmessage = (event) => {
     const data = JSON.parse(event.data);
@@ -469,9 +487,7 @@ export const updateOrderNotes = async (
 ): Promise<any> => {
   const response = await fetch(`${API_BASE_URL}/api/orders/${orderId}/notes`, {
     method: 'PUT',
-    headers: {
-      'Content-Type': 'application/json',
-    },
+    headers: getDefaultHeaders(),
     body: JSON.stringify(notes),
   });
 
@@ -634,4 +650,166 @@ export const performVirtualTryOnByUrl = async (
   }
 
   return response.json();
+};
+
+// ---------------- 供应跟踪相关接口 ----------------
+export interface SupplyItem {
+  id: number;
+  supply_batch_id: number;
+  order_id: string;
+  color: string;
+  size: string;
+  quantity: number;
+  source_type: 'purchase' | 'direct' | 'stock';
+  is_arrived: boolean;
+}
+
+export interface SupplyBatch {
+  id: number;
+  supply_record_id: number;
+  batch_date: string;
+  required_quantity: number;
+  arrived_quantity: number;
+  items?: SupplyItem[];
+}
+
+export interface SupplyRecord {
+  id: number;
+  product_id: string;
+  total_purchased_quantity: number;
+  total_arrived_quantity: number;
+  created_at?: string;
+  updated_at?: string;
+  batches?: SupplyBatch[];
+  product_info?: {
+    name?: string;
+    good_img?: any[];
+    factory_name?: string;
+  };
+}
+
+// 获取所有供应记录
+export const getSupplyRecords = async (): Promise<SupplyRecord[]> => {
+  const response = await fetch(`${API_BASE_URL}/api/supply`, {
+    method: 'GET',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+  });
+
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}));
+    throw new Error(error.message || '获取供应记录失败');
+  }
+
+  const data = await response.json();
+  return data.data || [];
+};
+
+// 获取特定商品的批次列表
+export const getSupplyBatches = async (recordId: number): Promise<SupplyBatch[]> => {
+  const response = await fetch(`${API_BASE_URL}/api/supply/${recordId}/batches`, {
+    method: 'GET',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+  });
+
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}));
+    throw new Error(error.message || '获取批次列表失败');
+  }
+
+  const data = await response.json();
+  return data.data || [];
+};
+
+// 获取特定批次的订单明细
+export const getSupplyItems = async (batchId: number): Promise<SupplyItem[]> => {
+  const response = await fetch(`${API_BASE_URL}/api/supply/batches/${batchId}/items`, {
+    method: 'GET',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+  });
+
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}));
+    throw new Error(error.message || '获取订单明细失败');
+  }
+
+  const data = await response.json();
+  return data.data || [];
+};
+
+// 更新单个 item 的到货状态
+export const updateItemArrival = async (
+  itemId: number,
+  isArrived: boolean
+): Promise<any> => {
+  const response = await fetch(`${API_BASE_URL}/api/supply/items/${itemId}/arrive`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ is_arrived: isArrived }),
+  });
+
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}));
+    throw new Error(error.message || '更新到货状态失败');
+  }
+
+  return response.json();
+};
+
+// 更新单个 item 的来源类型
+export const updateItemSourceType = async (
+  itemId: number,
+  sourceType: 'purchase' | 'direct' | 'stock'
+): Promise<any> => {
+  const response = await fetch(`${API_BASE_URL}/api/supply/items/${itemId}/source-type`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ source_type: sourceType }),
+  });
+
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}));
+    throw new Error(error.message || '更新来源类型失败');
+  }
+
+  return response.json();
+};
+
+// 从订单生成供应记录
+export interface GenerateSupplyResult {
+  created_records: number;
+  updated_records: number;
+  created_batches: number;
+  updated_batches: number;
+  created_items: number;
+  total_products: number;
+}
+
+export const generateSupplyFromOrders = async (
+  orderIds: number[]
+): Promise<GenerateSupplyResult> => {
+  const response = await fetch(`${API_BASE_URL}/api/supply/generate-from-orders`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ order_ids: orderIds }),
+  });
+
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}));
+    throw new Error(error.message || '生成供应记录失败');
+  }
+
+  const result = await response.json();
+  return result.data;
 };

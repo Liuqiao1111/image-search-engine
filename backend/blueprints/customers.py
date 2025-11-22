@@ -1,6 +1,6 @@
 from flask import Blueprint, request, jsonify
 from flask_cors import cross_origin
-from models import db, Customer, BalanceTransaction
+from models import db, Customer, BalanceTransaction, Order
 from pypinyin import lazy_pinyin
 import re
 import os
@@ -151,10 +151,25 @@ def get_customer(customer_id):
 @cross_origin()
 def delete_customer(customer_id):
     """删除客户"""
-    customer = Customer.query.get_or_404(customer_id)
-    db.session.delete(customer)
-    db.session.commit()
-    return '', 204
+    try:
+        customer = Customer.query.get_or_404(customer_id)
+
+        # 若存在关联订单，则禁止删除，返回400
+        has_orders = Order.query.filter_by(customer_id=customer_id).first() is not None
+        if has_orders:
+            return jsonify({'error': '该客户存在关联订单，无法删除。请先处理或删除相关订单。'}), 400
+
+        # 若存在余额交易记录，也建议禁止删除（或可选实现级联逻辑）
+        has_balance_tx = BalanceTransaction.query.filter_by(customer_id=customer_id).first() is not None
+        if has_balance_tx:
+            return jsonify({'error': '该客户存在余额交易记录，无法删除。请先清理相关交易记录或将客户置为无效。'}), 400
+
+        db.session.delete(customer)
+        db.session.commit()
+        return '', 204
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({'error': str(e)}), 500
 
 @customers_bp.route('/<int:customer_id>', methods=['PUT', 'OPTIONS'])
 @cross_origin()

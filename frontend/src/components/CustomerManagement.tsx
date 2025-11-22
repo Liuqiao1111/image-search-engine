@@ -3,7 +3,6 @@ import { Table, Button, Modal, Form, Input, message, Space, Popconfirm, List } f
 import { DeleteOutlined, EditOutlined, CopyOutlined } from '@ant-design/icons';
 import AddressParser from './AddressParser';
 import { API_BASE_URL } from '../services/api';
-import { useAuth } from '../contexts/AuthContext';
 
 interface Customer {
   id: number;
@@ -16,7 +15,6 @@ interface Customer {
 }
 
 const CustomerManagement: React.FC = () => {
-  const { hasPermission } = useAuth();
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [isModalVisible, setIsModalVisible] = useState(false);
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
@@ -382,7 +380,6 @@ const CustomerManagement: React.FC = () => {
           <Button onClick={() => showUpdateModal(record)}>
             <EditOutlined />
           </Button>
-          {hasPermission('customer.delete') && (
             <Popconfirm
               title="确定删除吗?"
               onConfirm={() => handleDelete(record.id)}
@@ -391,7 +388,6 @@ const CustomerManagement: React.FC = () => {
                 <DeleteOutlined />
               </Button>
             </Popconfirm>
-          )}
         </Space>
       ),
     },

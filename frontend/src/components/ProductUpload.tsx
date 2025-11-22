@@ -4,7 +4,6 @@ import { PlusOutlined, EditOutlined, DeleteOutlined, UploadOutlined, SearchOutli
 import { uploadProductCSV, ProductInfo, getProducts, addProduct, updateProduct, deleteProduct, deleteProductImage, API_BASE_URL, buildVectorIndexSSE, batchDeleteProductsAPI } from '../services/api';
 import type { UploadFile } from 'antd/es/upload/interface';
 import WatermarkImage from './WatermarkImage';
-import { useAuth } from '../contexts/AuthContext';
 
 // Add interface for image with tag
 interface ImageWithTag {
@@ -16,7 +15,6 @@ export const ProductUpload: React.FC = () => {
   const [products, setProducts] = useState<ProductInfo[]>([]);
   const [filteredProducts, setFilteredProducts] = useState<ProductInfo[]>([]);
   const [loading, setLoading] = useState(false);
-  const { isAdmin } = useAuth();
   const [searchInput, setSearchInput] = useState('');
   const [searchType, setSearchType] = useState<'id' | 'name' | null>(null);
   
@@ -834,16 +832,7 @@ export const ProductUpload: React.FC = () => {
           >
             批量导入
           </Button>
-          {isAdmin() && (
-            <Button
-              type="primary"
-              icon={<SearchOutlined />}
-              onClick={handleBuildVectorIndex}
-              loading={indexingLoading}
-            >
-              构建向量索引
-            </Button>
-          )}
+          
           <Button
             type="default"
             icon={<ReloadOutlined />}

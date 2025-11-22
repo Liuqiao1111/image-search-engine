@@ -6,6 +6,9 @@ from models import db
 from blueprints.customers import customers_bp
 from blueprints.products import products_bp
 from blueprints.orders import orders_bp
+from blueprints.virtual_try_on import virtual_try_on_bp
+from blueprints.oss import oss_bp
+from blueprints.supply import supply_bp
 from product_search import VectorProductIndex
 
 def create_app(config_name='development'):
@@ -29,7 +32,8 @@ def create_app(config_name='development'):
     CORS(app, resources={
         r"/*": {
             "origins": [
-                "http://localhost:5173", 
+                "http://localhost:5173",
+                "http://127.0.0.1:5173",
             ],
             "methods": ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
             "allow_headers": ["Content-Type", "Authorization", "X-Requested-With"],
@@ -76,7 +80,8 @@ def create_app(config_name='development'):
     app.register_blueprint(customers_bp)
     app.register_blueprint(products_bp)
     app.register_blueprint(orders_bp)
-    
+    app.register_blueprint(oss_bp)
+    app.register_blueprint(supply_bp)
     # 添加静态文件路由
     @app.route('/uploads/<path:filename>')
     def serve_upload(filename):
