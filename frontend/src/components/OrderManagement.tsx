@@ -287,6 +287,16 @@ export const OrderManagement: React.FC<OrderManagementProps> = () => {
     setDisplayOrders(orders);
   }, [orders]);
 
+  // 监听全局搜索条件变化，触发订单查询
+  useEffect(() => {
+    if (globalOrderIdSearch || globalProductIdSearch) {
+      fetchOrders(1, pagination.pageSize);
+    } else if (!globalOrderIdSearch && !globalProductIdSearch && topSearchType === null) {
+      // 当搜索条件全部清除时，恢复显示所有订单
+      fetchOrders(1, pagination.pageSize);
+    }
+  }, [globalOrderIdSearch, globalProductIdSearch, topSearchType]);
+
   // 处理顶部搜索逻辑
   const handleTopSearch = (value: string, type: 'orderId' | 'product') => {
     // 如果切换了搜索类型，清除之前的搜索
