@@ -28,7 +28,7 @@ const SupplyManagement: React.FC = () => {
   // 处理商品ID/名称搜索（支持模糊搜索）
   const handleProductIdSearch = (value: string) => {
     setProductIdSearch(value);
-    
+
     if (!value.trim()) {
       // 如果搜索框为空，显示所有记录
       setFilteredRecords(records);
@@ -38,7 +38,7 @@ const SupplyManagement: React.FC = () => {
       const filtered = records.filter(record => {
         const productId = record.product_id?.toLowerCase() || '';
         const productName = record.product_info?.name?.toLowerCase() || '';
-        
+
         // 支持模糊匹配
         return productId.includes(searchTerm) || productName.includes(searchTerm);
       });
@@ -82,7 +82,7 @@ const SupplyManagement: React.FC = () => {
       message.success('到货状态更新成功');
 
       // 更新本地状态
-      setRecords(prevRecords => 
+      setRecords(prevRecords =>
         prevRecords.map(record => {
           if (record.id === recordId) {
             return {
@@ -93,7 +93,7 @@ const SupplyManagement: React.FC = () => {
                   return {
                     ...batch,
                     arrived_quantity: result.data.batch.arrived_quantity,
-                    items: batch.items?.map(i => 
+                    items: batch.items?.map(i =>
                       i.id === item.id ? { ...i, is_arrived: checked } : i
                     )
                   };
@@ -117,7 +117,7 @@ const SupplyManagement: React.FC = () => {
       message.success('来源类型更新成功');
 
       // 更新本地状态
-      setRecords(prevRecords => 
+      setRecords(prevRecords =>
         prevRecords.map(record => {
           if (record.id === recordId) {
             return {
@@ -126,7 +126,7 @@ const SupplyManagement: React.FC = () => {
                 if (batch.id === batchId) {
                   return {
                     ...batch,
-                    items: batch.items?.map(i => 
+                    items: batch.items?.map(i =>
                       i.id === item.id ? { ...i, source_type: sourceType } : i
                     )
                   };
@@ -146,7 +146,7 @@ const SupplyManagement: React.FC = () => {
   // 合并相同颜色尺码的订单项
   const groupItemsByColorSize = (items: SupplyItem[]) => {
     const grouped = new Map<string, SupplyItem[]>();
-    
+
     items.forEach(item => {
       const key = `${item.color}-${item.size}`;
       if (!grouped.has(key)) {
@@ -154,7 +154,7 @@ const SupplyManagement: React.FC = () => {
       }
       grouped.get(key)!.push(item);
     });
-    
+
     // 转换为合并后的格式
     return Array.from(grouped.values()).map(groupItems => {
       const firstItem = groupItems[0];
@@ -243,23 +243,48 @@ const SupplyManagement: React.FC = () => {
       key: 'source_type',
       width: 130,
       align: 'center',
-      render: (sourceType: string, groupedItem: any) => (
-        <Select
-          value={sourceType}
-          style={{ width: 120 }}
-          onChange={async (value) => {
-            // 更新所有相同颜色尺码的items
-            for (const item of groupedItem.items) {
-              await handleSourceTypeChange(item, value as 'purchase' | 'direct' | 'stock', batchId, recordId);
-            }
-          }}
-          options={[
-            { value: 'purchase', label: '采购' },
-            { value: 'direct', label: '直发' },
-            { value: 'stock', label: '库存' },
-          ]}
-        />
-      ),
+      render: (sourceType: string, groupedItem: any) => {
+        const getSourceTypeStyle = (type: string) => {
+          switch (type) {
+            case 'purchase':
+              return { backgroundColor: '#d9f7be', borderColor: '#52c41a' }; // 绿色
+            case 'direct':
+              return { backgroundColor: '#e6f7ff', borderColor: '#1890ff' }; // 蓝色
+            case 'stock':
+              return { backgroundColor: '#fff1b8', borderColor: '#faad14' }; // 黄色
+            default:
+              return {};
+          }
+        };
+
+        return (
+          <Select
+            value={sourceType}
+            className={`source-type-${sourceType}`}
+            style={{ width: 120 }}
+            onChange={async (value) => {
+              // 更新所有相同颜色尺码的items
+              for (const item of groupedItem.items) {
+                await handleSourceTypeChange(item, value as 'purchase' | 'direct' | 'stock', batchId, recordId);
+              }
+            }}
+            optionRender={(option) => (
+              <div style={{
+                padding: '4px 8px',
+                borderRadius: '4px',
+                ...getSourceTypeStyle(option.value as string)
+              }}>
+                {option.label}
+              </div>
+            )}
+            options={[
+              { value: 'purchase', label: '采购' },
+              { value: 'direct', label: '直发' },
+              { value: 'stock', label: '库存' },
+            ]}
+          />
+        );
+      },
     },
     {
       title: '到货数量',
@@ -351,15 +376,15 @@ const SupplyManagement: React.FC = () => {
         if (!goodImg || goodImg.length === 0) {
           return <span>无图片</span>;
         }
-        
+
         // Handle both old format (array of strings) and new format (array of objects)
         let firstPath = '';
         if (goodImg.length > 0) {
           // First try to find an image with tag '尺码图'
-          const sizeImage = goodImg.find((img: any) => 
+          const sizeImage = goodImg.find((img: any) =>
             typeof img === 'object' && img?.tag === '尺码图'
           );
-          
+
           if (sizeImage && sizeImage.url) {
             firstPath = sizeImage.url;
           } else {
@@ -368,9 +393,9 @@ const SupplyManagement: React.FC = () => {
             else if (goodImg[0]?.url) firstPath = goodImg[0].url;
           }
         }
-        
+
         const thumbnailUrl = firstPath ? `${API_BASE_URL}${firstPath}` : '';
-        
+
         return thumbnailUrl ? (
           <Image
             src={thumbnailUrl}
@@ -433,6 +458,19 @@ const SupplyManagement: React.FC = () => {
         .supply-management .ant-table-expanded-row > .ant-table-cell {
           padding: 0 !important;
         }
+        /* 来源类型选择器颜色 */
+        .source-type-purchase .ant-select-selector {
+          background-color: #d9f7be !important;
+          border-color: #52c41a !important;
+        }
+        .source-type-direct .ant-select-selector {
+          background-color: #e6f7ff !important;
+          border-color: #1890ff !important;
+        }
+        .source-type-stock .ant-select-selector {
+          background-color: #fff1b8 !important;
+          border-color: #faad14 !important;
+        }
         .supply-management__nested {
           padding: 12px 16px 8px 24px; /* 所有嵌套整体右缩进一点 */
         }
@@ -475,7 +513,7 @@ const SupplyManagement: React.FC = () => {
           </div>
         )}
       </div>
-      
+
       <Table
         columns={recordsColumns}
         dataSource={displayedRecords}
