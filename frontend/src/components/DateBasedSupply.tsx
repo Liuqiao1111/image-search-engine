@@ -312,9 +312,23 @@ const DateBasedSupply: React.FC = () => {
         const firstGroup = record.colorSizeGroups[0];
         if (!firstGroup) return '-';
 
+        const getSourceTypeStyle = (type: string) => {
+          switch (type) {
+            case 'purchase':
+              return { backgroundColor: '#d9f7be', borderColor: '#52c41a' }; // 绿色
+            case 'direct':
+              return { backgroundColor: '#e6f7ff', borderColor: '#1890ff' }; // 蓝色
+            case 'stock':
+              return { backgroundColor: '#fff1b8', borderColor: '#faad14' }; // 黄色
+            default:
+              return {};
+          }
+        };
+
         return (
           <Select
             value={firstGroup.source_type}
+            className={`source-type-${firstGroup.source_type}`}
             style={{ width: 120 }}
             onChange={async (value) => {
               // 更新所有items的来源类型
@@ -322,6 +336,15 @@ const DateBasedSupply: React.FC = () => {
                 await handleSourceTypeChange(item, value as 'purchase' | 'direct' | 'stock', record.batchId, record.recordId);
               }
             }}
+            optionRender={(option) => (
+              <div style={{
+                padding: '4px 8px',
+                borderRadius: '4px',
+                ...getSourceTypeStyle(option.value as string)
+              }}>
+                {option.label}
+              </div>
+            )}
             options={[
               { value: 'purchase', label: '采购' },
               { value: 'direct', label: '直发' },
@@ -379,6 +402,19 @@ const DateBasedSupply: React.FC = () => {
         }
         .date-based-supply .ant-table-tbody > tr:hover > td {
           background-color: #dcedc8 !important;
+        }
+        /* 来源类型选择器颜色 */
+        .source-type-purchase .ant-select-selector {
+          background-color: #d9f7be !important;
+          border-color: #52c41a !important;
+        }
+        .source-type-direct .ant-select-selector {
+          background-color: #e6f7ff !important;
+          border-color: #1890ff !important;
+        }
+        .source-type-stock .ant-select-selector {
+          background-color: #fff1b8 !important;
+          border-color: #faad14 !important;
         }
       `}</style>
 
