@@ -27,8 +27,8 @@ DB_CONFIG = {
     'host': os.getenv('DB_HOST', 'localhost'),
     'port': int(os.getenv('DB_PORT', 3306)),
     'user': os.getenv('DB_USER', 'root'),
-    'password': os.getenv('DB_PASSWORD', 'zhang7481592630'),
-    'database': os.getenv('DB_NAME', 'xiangyipackage'),
+    'password': os.getenv('DB_PASSWORD', 'qe32r2'),
+    'database': os.getenv('DB_NAME', 'image_search_db'),
     'charset': 'utf8mb4'
 }
 

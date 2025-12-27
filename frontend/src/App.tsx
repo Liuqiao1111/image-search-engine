@@ -12,15 +12,17 @@ import SupplyTabs from './components/SupplyTabs';
 
 // 主应用内容组件
 const AppContent: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<'search' | 'upload' | 'orders' | 'customers' | 'virtualTryOn' | 'supply'>('search');
+  const [activeTab, setActiveTab] = useState<'search' | 'upload' | 'orders' | 'customers' | 'supply'>('search');
   const [isOrderCreationVisible, setIsOrderCreationVisible] = useState(false);
   const [editingOrder, setEditingOrder] = useState<any>(null);
 
   const handleOrderCreate = async (orderData: any) => {
+    // 关闭弹窗并重置编辑状态
     setIsOrderCreationVisible(false);
     setEditingOrder(null);
+    // 如果当前在订单页面，可以刷新订单列表
     if (activeTab === 'orders') {
-      window.location.reload();
+      window.location.reload(); // 简单的刷新方式
     }
   };
 

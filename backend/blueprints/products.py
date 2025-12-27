@@ -337,7 +337,6 @@ def search_products():
         if 'PRODUCT_INDEX' not in current_app.config:
             return jsonify({'error': '向量搜索未配置'}), 500
         product_index = current_app.config['PRODUCT_INDEX']
-        # import pdb;pdb.set_trace()
         # 处理图片上传
         if 'image' in request.files:
             file = request.files['image']
@@ -345,10 +344,10 @@ def search_products():
                 filename = secure_filename(file.filename)
                 filepath = os.path.join(current_app.config['UPLOAD_FOLDER'], filename)
                 file.save(filepath)
-              
                 # 使用向量索引搜索相似产品
+                # import pdb; pdb.set_trace()
                 results = product_index.search_similar_images(filepath, top_k=10)
-  
+
                 # 清理上传的文件
                 os.remove(filepath)
                 # 获取产品详细信息

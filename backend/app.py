@@ -6,7 +6,6 @@ from models import db
 from blueprints.customers import customers_bp
 from blueprints.products import products_bp
 from blueprints.orders import orders_bp
-from blueprints.virtual_try_on import virtual_try_on_bp
 from blueprints.oss import oss_bp
 from blueprints.supply import supply_bp
 from product_search import VectorProductIndex
@@ -22,9 +21,9 @@ def create_app(config_name='development'):
         # 从环境变量获取数据库配置
         db_host = os.getenv('DB_HOST', 'localhost')
         db_port = os.getenv('DB_PORT', '3306')
-        db_name = os.getenv('DB_NAME', 'product_crm')
+        db_name = os.getenv('DB_NAME', 'image_search_db')
         db_user = os.getenv('DB_USER', 'root')
-        db_password = os.getenv('DB_PASSWORD', '')
+        db_password = os.getenv('DB_PASSWORD', 'qe32r2')
         
         app.config['SQLALCHEMY_DATABASE_URI'] = f'mysql://{db_user}:{db_password}@{db_host}:{db_port}/{db_name}'
     
@@ -33,7 +32,10 @@ def create_app(config_name='development'):
         r"/*": {
             "origins": [
                 "http://localhost:5173",
-                "http://127.0.0.1:5173",
+                "http://192.168.188.100:5173",
+                "http://72754574yrwd.vicp.fun",
+                "http://72754574yrwd.vicp.fun:5173",
+                "https://72754574yrwd.vicp.fun",
             ],
             "methods": ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
             "allow_headers": ["Content-Type", "Authorization", "X-Requested-With"],

@@ -132,10 +132,13 @@ const OrderCreation: React.FC<OrderCreationProps> = ({ onOrderCreate }) => {
       return;
     }
     
-    if (selectedProducts.some(p => p.product_id === currentProduct.id)) {
-      showError('该商品已添加到订单中');
-      return;
-    }
+
+    //if (selectedProducts.some(p => p.product_id === currentProduct.id)) {
+    //  showError('该商品已添加到订单中');
+    //  return;
+    //}
+
+    
 
     const newProduct = {
       product_id: currentProduct.id,

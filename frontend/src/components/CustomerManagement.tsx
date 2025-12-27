@@ -1,9 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { Table, Button, Modal, Form, Input, message, Space, Popconfirm, List } from 'antd';
 import { DeleteOutlined, EditOutlined, CopyOutlined } from '@ant-design/icons';
-import AddressParser from './AddressParser';
 import { API_BASE_URL } from '../services/api';
-
+import AddressParser from './AddressParser';
 interface Customer {
   id: number;
   name: string;
